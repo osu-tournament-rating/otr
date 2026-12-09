@@ -14,11 +14,6 @@
     "jsx": "preserve",
     "incremental": true,
     "types": ["bun-types"],
-    "plugins": [
-      {
-        "name": "next"
-      }
-    ],
     "paths": {
       "@/*": ["./apps/web/*"],
       "@otr/core": ["./packages/otr-core/src/index.ts"],

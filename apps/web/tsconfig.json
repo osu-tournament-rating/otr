@@ -5,6 +5,7 @@
     // slower than a plain full check (~35s vs ~12s), so the incremental cache is
     // disabled here; the root tsconfig stays incremental for CI's typecheck job.
     "incremental": false,
+    "plugins": [{ "name": "next" }],
     "paths": {
       "@/*": ["./*"],
       "@otr/core": ["../../packages/otr-core/src/index.ts"],

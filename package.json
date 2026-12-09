@@ -17,15 +17,15 @@
     "format": "bunx prettier . --write"
   },
   "dependencies": {
-    "dotenv": "^18.0.7",
+    "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "pg": "^8.23.1"
   },
   "devDependencies": {
     "drizzle-kit": "^0.31.11",
     "husky": "^9.1.7",
-    "knip": "^6.41.0",
-    "prettier": "^3.9.10",
+    "knip": "^6.55.0",
+    "prettier": "^3.10.2",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "typescript": "^6.0.3"
   }
