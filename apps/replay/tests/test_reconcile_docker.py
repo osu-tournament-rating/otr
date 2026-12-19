@@ -1,4 +1,5 @@
 import os
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -48,6 +49,19 @@ def seeded(sandbox):
     sandbox.psql("TRUNCATE players, player_ratings, rating_adjustments")
     sandbox.psql_script(BASE_ROWS)
     return sandbox
+
+
+def test_teardown_removes_all_postgres_volumes():
+    with DockerSandbox() as box:
+        box.start_postgres()
+        mounts = subprocess.check_output(
+            ["docker", "inspect", "--format", "{{range .Mounts}}{{println .Name}}{{end}}", box.db],
+            text=True,
+        ).split()
+        assert box.volume in mounts
+
+    remaining = subprocess.check_output(["docker", "volume", "ls", "-q"], text=True).split()
+    assert not set(mounts).intersection(remaining)
 
 
 def snapshot(box):
