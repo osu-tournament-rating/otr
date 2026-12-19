@@ -76,10 +76,10 @@ class DockerSandbox:
                 "--env", "POSTGRES_USER=postgres",
                 "--env", "POSTGRES_PASSWORD=password",
                 "--env", "POSTGRES_DB=postgres",
-                "--env", "PGDATA=/pgdata",
                 "--env", "TZ=UTC",
                 "--env", "PGTZ=UTC",
-                "--volume", f"{self.volume}:/pgdata",
+                # Cover postgres:17's declared volume so Docker creates no anonymous one.
+                "--volume", f"{self.volume}:/var/lib/postgresql/data",
                 POSTGRES_IMAGE,
                 "-c", "fsync=off",
                 "-c", "synchronous_commit=off",
