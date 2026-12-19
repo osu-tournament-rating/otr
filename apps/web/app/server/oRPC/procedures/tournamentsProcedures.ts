@@ -31,11 +31,9 @@ import {
 } from '@/lib/utils/mods';
 
 import {
-  fetchTournamentAdminNotes,
-  selectAdminNoteFields,
-  mapAdminNoteRow,
-  type AdminNoteRow,
-} from './adminNotesProcedures';
+  fetchAdminNotes,
+  fetchAdminNotesByReference,
+} from './shared/adminNotes';
 
 import { publicProcedure, withSearchRateLimit } from './base';
 import {
@@ -226,34 +224,11 @@ async function fetchTournamentListItems(
     .limit(limit)
     .offset(offset);
 
-  const adminNotesByTournamentId = new Map<
-    number,
-    ReturnType<typeof mapAdminNoteRow>[]
-  >();
-
-  if (rows.length > 0) {
-    const adminNoteRows = await db
-      .select(selectAdminNoteFields(schema.tournamentAdminNotes))
-      .from(schema.tournamentAdminNotes)
-      .leftJoin(
-        schema.users,
-        eq(schema.users.id, schema.tournamentAdminNotes.adminUserId)
-      )
-      .leftJoin(schema.players, eq(schema.players.id, schema.users.playerId))
-      .where(
-        inArray(
-          schema.tournamentAdminNotes.referenceId,
-          rows.map((row) => row.id)
-        )
-      )
-      .orderBy(desc(schema.tournamentAdminNotes.created));
-
-    for (const noteRow of adminNoteRows as AdminNoteRow[]) {
-      const notes = adminNotesByTournamentId.get(noteRow.referenceId) ?? [];
-      notes.push(mapAdminNoteRow(noteRow));
-      adminNotesByTournamentId.set(noteRow.referenceId, notes);
-    }
-  }
+  const adminNotesByTournamentId = await fetchAdminNotesByReference(
+    db,
+    schema.tournamentAdminNotes,
+    rows.map((row) => row.id)
+  );
 
   return rows.map((row) =>
     TournamentListItemSchema.parse({
@@ -692,53 +667,17 @@ export const getTournament = publicProcedure
         gamesByMatchId.set(game.matchId, items);
       }
 
-      const matchAdminNotesRows = matchIds.length
-        ? await context.db
-            .select(selectAdminNoteFields(schema.matchAdminNotes))
-            .from(schema.matchAdminNotes)
-            .leftJoin(
-              schema.users,
-              eq(schema.users.id, schema.matchAdminNotes.adminUserId)
-            )
-            .leftJoin(
-              schema.players,
-              eq(schema.players.id, schema.users.playerId)
-            )
-            .where(inArray(schema.matchAdminNotes.referenceId, matchIds))
-            .orderBy(desc(schema.matchAdminNotes.created))
-        : [];
-
-      type AdminNote = ReturnType<typeof mapAdminNoteRow>;
-      const matchAdminNotesByMatchId = new Map<number, AdminNote[]>();
-      for (const row of matchAdminNotesRows as AdminNoteRow[]) {
-        const notes = matchAdminNotesByMatchId.get(row.referenceId) ?? [];
-        notes.push(mapAdminNoteRow(row));
-        matchAdminNotesByMatchId.set(row.referenceId, notes);
-      }
-
+      const matchAdminNotesByMatchId = await fetchAdminNotesByReference(
+        context.db,
+        schema.matchAdminNotes,
+        matchIds
+      );
       const gameIds = gameRows.map((g) => g.id);
-      const gameAdminNotesRows = gameIds.length
-        ? await context.db
-            .select(selectAdminNoteFields(schema.gameAdminNotes))
-            .from(schema.gameAdminNotes)
-            .leftJoin(
-              schema.users,
-              eq(schema.users.id, schema.gameAdminNotes.adminUserId)
-            )
-            .leftJoin(
-              schema.players,
-              eq(schema.players.id, schema.users.playerId)
-            )
-            .where(inArray(schema.gameAdminNotes.referenceId, gameIds))
-            .orderBy(desc(schema.gameAdminNotes.created))
-        : [];
-
-      const gameAdminNotesByGameId = new Map<number, AdminNote[]>();
-      for (const row of gameAdminNotesRows as AdminNoteRow[]) {
-        const notes = gameAdminNotesByGameId.get(row.referenceId) ?? [];
-        notes.push(mapAdminNoteRow(row));
-        gameAdminNotesByGameId.set(row.referenceId, notes);
-      }
+      const gameAdminNotesByGameId = await fetchAdminNotesByReference(
+        context.db,
+        schema.gameAdminNotes,
+        gameIds
+      );
 
       const rosterRows = matchIds.length
         ? await context.db
@@ -841,8 +780,9 @@ export const getTournament = publicProcedure
         })),
       }));
 
-      const adminNotes = await fetchTournamentAdminNotes(
+      const adminNotes = await fetchAdminNotes(
         context.db,
+        schema.tournamentAdminNotes,
         tournament.id
       );
 

@@ -30,21 +30,6 @@ export function getAuditTable(entityType: AuditEntityType) {
   }
 }
 
-export function getAdminNotesTable(entityType: AuditEntityType) {
-  switch (entityType) {
-    case AuditEntityType.Tournament:
-      return schema.tournamentAdminNotes;
-    case AuditEntityType.Match:
-      return schema.matchAdminNotes;
-    case AuditEntityType.Game:
-      return schema.gameAdminNotes;
-    case AuditEntityType.Score:
-      return schema.gameScoreAdminNotes;
-    case AuditEntityType.Beatmap:
-      return schema.beatmapAdminNotes;
-  }
-}
-
 export function getTableNameString(entityType: AuditEntityType): string {
   switch (entityType) {
     case AuditEntityType.Tournament:
@@ -57,23 +42,6 @@ export function getTableNameString(entityType: AuditEntityType): string {
       return 'game_score_audits';
     case AuditEntityType.Beatmap:
       return 'beatmap_audits';
-  }
-}
-
-export function getAdminNotesTableNameString(
-  entityType: AuditEntityType
-): string {
-  switch (entityType) {
-    case AuditEntityType.Tournament:
-      return 'tournament_admin_notes';
-    case AuditEntityType.Match:
-      return 'match_admin_notes';
-    case AuditEntityType.Game:
-      return 'game_admin_notes';
-    case AuditEntityType.Score:
-      return 'game_score_admin_notes';
-    case AuditEntityType.Beatmap:
-      return 'beatmap_admin_notes';
   }
 }
 
