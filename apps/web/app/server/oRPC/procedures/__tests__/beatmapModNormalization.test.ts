@@ -8,7 +8,7 @@ import {
   normalizeScoreModsArithmetic,
 } from '../beatmapStatsHelpers';
 
-// Parity with NORMALIZED_SCORE_MODS_SQL in beatmapProcedures
+// Parity with NORMALIZED_SCORE_MODS_SQL in beatmaps/stats/filters
 describe('normalizeScoreModsArithmetic', () => {
   test('matches normalizeBeatmapDisplayMods for every 14-bit bitmask', () => {
     for (let mods = 0; mods < 1 << 14; mods++) {
@@ -41,7 +41,7 @@ describe('normalizeScoreModsArithmetic', () => {
   });
 });
 
-// Parity with CHARTED_SCORE_MODS_FILTER in beatmapProcedures
+// Parity with CHARTED_SCORE_MODS_FILTER in beatmaps/stats/filters
 describe('isChartedScoreMods', () => {
   const accepted: Array<[string, number]> = [
     ['NM', Mods.None],
