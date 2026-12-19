@@ -14,7 +14,7 @@ import {
 } from '../shared/beatmapDetails';
 import { getMatchScores } from './scores';
 
-export async function getMatchGames(db: DatabaseClient, matchId: number) {
+export async function getMatchGameRows(db: DatabaseClient, matchId: number) {
   const gameRows = await db
     .select({
       id: schema.games.id,
@@ -56,12 +56,18 @@ export async function getMatchGames(db: DatabaseClient, matchId: number) {
       gameRows.flatMap((row) => (row.beatmap ? [row.beatmap.id] : []))
     ),
   ];
-  const [creators, gameNotes, { scoresByGameId, playerIds }] =
-    await Promise.all([
-      getBeatmapCreators(db, beatmapIds, 'match'),
-      fetchAdminNotesByReference(db, schema.gameAdminNotes, gameIds),
-      getMatchScores(db, gameIds),
-    ]);
+  const creators = await getBeatmapCreators(db, beatmapIds, 'match');
+  return { gameRows, gameIds, creators };
+}
+
+export async function getMatchGames(
+  db: DatabaseClient,
+  { gameRows, gameIds, creators }: Awaited<ReturnType<typeof getMatchGameRows>>
+) {
+  const [gameNotes, { scoresByGameId, playerIds }] = await Promise.all([
+    fetchAdminNotesByReference(db, schema.gameAdminNotes, gameIds),
+    getMatchScores(db, gameIds),
+  ]);
 
   const games = gameRows.map(({ beatmap, beatmapset, creator, ...game }) => {
     const scores = scoresByGameId.get(game.id) ?? [];

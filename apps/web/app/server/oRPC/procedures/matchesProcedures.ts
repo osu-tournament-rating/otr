@@ -19,7 +19,7 @@ import {
 } from './shared/verificationDetails';
 import { fetchAdminNotes } from './shared/adminNotes';
 import { playerColumns } from './shared/beatmapDetails';
-import { getMatchGames } from './matches/games';
+import { getMatchGames, getMatchGameRows } from './matches/games';
 import { getMatchResults, getRatingAdjustments } from './matches/results';
 
 export const getMatch = publicProcedure
@@ -82,6 +82,7 @@ export const getMatch = publicProcedure
       });
     }
 
+    const gameRows = await getMatchGameRows(db, matchId);
     const mergedMatchesPromise = db
       .select({
         mergedMatchId: schema.matchMerges.mergedMatchId,
@@ -101,7 +102,7 @@ export const getMatch = publicProcedure
       adminNotes,
       mergedMatches,
     ] = await Promise.all([
-      getMatchGames(db, matchId),
+      getMatchGames(db, gameRows),
       getMatchResults(db, matchId, matchRow.verificationStatus),
       getRatingAdjustments(db, matchId),
       fetchAdminNotes(db, schema.matchAdminNotes, matchId),
