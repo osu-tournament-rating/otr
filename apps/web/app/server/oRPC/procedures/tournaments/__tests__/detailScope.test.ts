@@ -50,14 +50,12 @@ describe.skipIf(!testDatabaseUrl)('tournament detail scope', () => {
       playerId,
     });
     tournamentId = target.tournamentId;
-    await db
-      .insert(schema.joinPooledBeatmaps)
-      .values(
-        [target, other].map((row) => ({
-          pooledBeatmapsId: map.id,
-          tournamentsPooledInId: row.tournamentId,
-        }))
-      );
+    await db.insert(schema.joinPooledBeatmaps).values(
+      [target, other].map((row) => ({
+        pooledBeatmapsId: map.id,
+        tournamentsPooledInId: row.tournamentId,
+      }))
+    );
     await db
       .update(schema.games)
       .set({ beatmapId: map.id })
@@ -95,24 +93,22 @@ describe.skipIf(!testDatabaseUrl)('tournament detail scope', () => {
         volatilityAfter: 200,
       }))
     );
-    await db
-      .insert(schema.playerTournamentStats)
-      .values({
-        playerId,
-        tournamentId,
-        averageRatingDelta: 10,
-        averageMatchCost: 1,
-        averageScore: 100000,
-        averagePlacement: 1,
-        averageAccuracy: 0.95,
-        matchesPlayed: 2,
-        matchesWon: 2,
-        matchesLost: 0,
-        gamesPlayed: 2,
-        gamesWon: 2,
-        gamesLost: 0,
-        teammateIds: [],
-      });
+    await db.insert(schema.playerTournamentStats).values({
+      playerId,
+      tournamentId,
+      averageRatingDelta: 10,
+      averageMatchCost: 1,
+      averageScore: 100000,
+      averagePlacement: 1,
+      averageAccuracy: 0.95,
+      matchesPlayed: 2,
+      matchesWon: 2,
+      matchesLost: 0,
+      gamesPlayed: 2,
+      gamesWon: 2,
+      gamesLost: 0,
+      teammateIds: [],
+    });
   });
   afterAll(async () => {
     await remove();

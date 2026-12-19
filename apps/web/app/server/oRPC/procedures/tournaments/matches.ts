@@ -109,11 +109,14 @@ export async function getTournamentMatches(
 
   const matchIds = matchRows.map((match) => match.id);
 
-  const [games, notes, rosters] = await Promise.all([
-    getTournamentGames(db, matchIds),
-    fetchAdminNotesByReference(db, schema.matchAdminNotes, matchIds),
-    getTournamentRosters(db, matchIds),
-  ]);
+  const games = await getTournamentGames(db, matchIds);
+  const notes = await fetchAdminNotesByReference(
+    db,
+    schema.matchAdminNotes,
+    matchIds
+  );
+  const rosters = await getTournamentRosters(db, matchIds);
+
   return matchRows.map((match) => ({
     ...match,
     games: games.get(match.id) ?? [],

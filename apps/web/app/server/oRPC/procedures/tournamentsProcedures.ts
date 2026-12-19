@@ -155,13 +155,23 @@ export const getTournament = publicProcedure
         });
       }
 
-      const [pooledBeatmaps, matches, adminNotes, playerTournamentStats] =
-        await Promise.all([
-          getTournamentPool(db, tournament.id, tournament.ruleset),
-          getTournamentMatches(db, tournament.id),
-          fetchAdminNotes(db, schema.tournamentAdminNotes, tournament.id),
-          getTournamentPlayerStats(db, tournament.id),
-        ]);
+      // Keep the detail reads sequential so large pools use one connection at a time.
+      const pooledBeatmaps = await getTournamentPool(
+        db,
+        tournament.id,
+        tournament.ruleset
+      );
+      const matches = await getTournamentMatches(db, tournament.id);
+      const adminNotes = await fetchAdminNotes(
+        db,
+        schema.tournamentAdminNotes,
+        tournament.id
+      );
+      const playerTournamentStats = await getTournamentPlayerStats(
+        db,
+        tournament.id
+      );
+
       return TournamentDetailSchema.parse({
         ...tournament,
         matches,

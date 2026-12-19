@@ -115,11 +115,10 @@ export async function getTournamentPool(
     )
     .where(eq(schema.joinPooledBeatmaps.tournamentsPooledInId, tournamentId));
   const beatmapIds = rows.map((row) => row.beatmap.id);
-  const [mods, attributes, creators] = await Promise.all([
-    getPoolMods(db, tournamentId, beatmapIds),
-    getPoolAttributes(db, beatmapIds, ruleset),
-    getBeatmapCreators(db, beatmapIds, 'tournament'),
-  ]);
+  const mods = await getPoolMods(db, tournamentId, beatmapIds);
+  const attributes = await getPoolAttributes(db, beatmapIds, ruleset);
+  const creators = await getBeatmapCreators(db, beatmapIds, 'tournament');
+
   return rows.map(({ beatmap, beatmapset, creator }) => ({
     ...beatmap,
     beatmapset: beatmapset ? { ...beatmapset, creator } : null,
