@@ -3,11 +3,7 @@ import { z } from 'zod';
 import { AuditEntityType } from '@otr/core/osu';
 import AuditHistoryPage from '@/components/audit/AuditHistoryPage';
 import { getAuditEntityTitle } from '@/components/audit/AuditPageHeader';
-import {
-  fetchOrpcOptional,
-  parseParamsOrNotFound,
-} from '@/lib/orpc/server-helpers';
-import { getMatchCached } from '@/lib/orpc/queries/match';
+import { parseParamsOrNotFound } from '@/lib/orpc/server-helpers';
 import { getAuditEntityNameCached } from '@/lib/orpc/queries/audit';
 
 type PageProps = {
@@ -18,13 +14,13 @@ const paramsSchema = z.object({
   id: z.coerce.number().int().positive(),
 });
 
-/** A deleted match is only named by its deletion audit. */
+// The audit lookup also knows deleted names. Neither title needs the games or scores.
 async function getMatchName(id: number): Promise<string | null> {
-  const match = await fetchOrpcOptional(() => getMatchCached(id));
-  if (match) return match.name;
-
-  const deleted = await getAuditEntityNameCached(AuditEntityType.Match, id);
-  return deleted.entityName;
+  const { entityName } = await getAuditEntityNameCached(
+    AuditEntityType.Match,
+    id
+  );
+  return entityName;
 }
 
 export async function generateMetadata({
