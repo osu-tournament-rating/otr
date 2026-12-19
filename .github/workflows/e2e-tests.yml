@@ -160,6 +160,11 @@ jobs:
       - name: Run database migrations
         run: bunx drizzle-kit migrate
 
+      # The restored dump has no planner statistics. Give the first audit
+      # queries the same statistics as later tests without racing autoanalyze.
+      - name: Analyze the restored test database
+        run: docker exec otr-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c ANALYZE
+
       - name: Install Playwright browsers
         run: bunx playwright install --with-deps chromium
         working-directory: apps/web
