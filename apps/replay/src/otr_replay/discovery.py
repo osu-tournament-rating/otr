@@ -5,15 +5,15 @@ import re
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
-from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, urlencode
 
 import httpx
 
 from otr_replay.models import Release, ReplayError, Replica, ReplicaRef
 
-DATA_SITE = "https://data.otr.stagec.net/"
+BUCKET = "otr-public-replica"
+OBJECTS_URL = f"https://storage.googleapis.com/storage/v1/b/{BUCKET}/o"
 RELEASES_URL = "https://api.github.com/repos/{repository}/releases"
 TAGS_URL = "https://hub.docker.com/v2/repositories/stagecodes/otr-processor/tags"
 # Repositories whose releases may be processor releases, in precedence order: when
@@ -34,37 +34,14 @@ _REPLICA_NAME = re.compile(
 _STABLE_TAG = re.compile(r"(\d{4})\.(\d{2})\.(\d{2})(?:\.(\d+))?")
 
 
-class _Anchors(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__()
-        self.hrefs: list[str] = []
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag == "a":
-            self.hrefs.extend(value for name, value in attrs if name == "href" and value)
-
-
 def parse_replica_timestamp(name: str) -> datetime | None:
-    match = _REPLICA_NAME.match(name)
+    match = _REPLICA_NAME.fullmatch(name)
     if match is None:
         return None
     try:
         return datetime(*map(int, match.groups()), tzinfo=UTC)
     except ValueError:
         return None
-
-
-def parse_index(html: str) -> list[ReplicaRef]:
-    parser = _Anchors()
-    parser.feed(html)
-    refs = []
-    for href in parser.hrefs:
-        # Colons in ISO 8601 names may arrive percent-encoded in hrefs.
-        name = unquote(href.rsplit("/", 1)[-1])
-        timestamp = parse_replica_timestamp(name)
-        if timestamp is not None:
-            refs.append(ReplicaRef(name=name, url=href, timestamp=timestamp))
-    return sorted(refs, key=lambda ref: ref.timestamp, reverse=True)
 
 
 def select_replica(refs: Sequence[ReplicaRef], cutoff: datetime) -> ReplicaRef:
@@ -85,10 +62,36 @@ def select_replica(refs: Sequence[ReplicaRef], cutoff: datetime) -> ReplicaRef:
 
 
 def discover_replicas(client: httpx.Client) -> list[ReplicaRef]:
-    refs = parse_index(_get(client, DATA_SITE).text)
+    params = {"prefix": "otr-public-replica_", "fields": "nextPageToken,items(name)"}
+    refs = []
+    seen_tokens: set[str] = set()
+    # GCS lists names in ascending order. A partial listing can miss the newest replica.
+    while True:
+        response = _get(client, f"{OBJECTS_URL}?{urlencode(params)}")
+        try:
+            page = response.json()
+            if not isinstance(page, dict) or not isinstance(page.get("items", []), list):
+                raise ValueError
+            for item in page.get("items", []):
+                name = item["name"]
+                timestamp = parse_replica_timestamp(name)
+                if timestamp is not None:
+                    url = f"https://storage.googleapis.com/{BUCKET}/{quote(name)}"
+                    refs.append(ReplicaRef(name=name, url=url, timestamp=timestamp))
+            token = page.get("nextPageToken")
+            if token is None:
+                break
+            if not isinstance(token, str) or not token or token in seen_tokens:
+                raise ValueError
+            seen_tokens.add(token)
+            params["pageToken"] = token
+        except (ValueError, KeyError, TypeError) as err:
+            raise ReplayError(
+                "discovery", f"invalid GCS listing for {BUCKET}", "Retry the run."
+            ) from err
     if not refs:
-        raise ReplayError("discovery", f"no replicas found at {DATA_SITE}")
-    return refs
+        raise ReplayError("discovery", f"no replicas found in gs://{BUCKET}", "Retry later.")
+    return sorted(refs, key=lambda ref: ref.timestamp, reverse=True)
 
 
 def fetch_releases(client: httpx.Client) -> list[dict]:

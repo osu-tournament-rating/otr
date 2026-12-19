@@ -2,11 +2,15 @@
 
 `otr-replay` reproduces osu! Tournament Rating (o!TR) player ratings as they were at a certain timestamp provided as input to this application.
 
-Given a UTC timestamp, the program downloads the most recent public database
-replica available at that time, imports it into a temporary PostgreSQL container,
-runs the most recent processor release that was available when that replica
-was taken, and writes the resulting ratings to a CSV file. A reconciliation is also performed as described
-in [our online documentation](https://docs.otr.stagec.net/steps-to-generate-ratings#decay-reconciliation).
+Given a UTC timestamp, the program lists the public `otr-public-replica` bucket
+directly through the Google Cloud Storage JSON API. It downloads the newest
+replica at or before that time, verifies its SHA-256 checksum, and imports it
+into a temporary PostgreSQL container. It runs the processor release available
+when the replica was taken, [reconciles decay](https://docs.otr.stagec.net/steps-to-generate-ratings#decay-reconciliation),
+and writes the ratings to a CSV file.
+
+No Google Cloud credentials are required. The [o!TR dataset terms of use](https://storage.googleapis.com/otr-public-replica/terms-of-use.txt)
+apply to the public replicas.
 
 `otr-replay` lives in the `apps/replay` folder of
 [otr](https://github.com/osu-tournament-rating/otr). It was previously

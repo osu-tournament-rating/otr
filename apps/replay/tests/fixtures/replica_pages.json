@@ -1,0 +1,23 @@
+[
+  {
+    "nextPageToken": "page+two/=",
+    "items": [
+      {"name": "otr-public-replica_2025_10_06_21_13_57.gz"},
+      {"name": "otr-public-replica_2026-05-12T11:50:01Z.gz"},
+      {"name": "otr-public-replica_2026-05-12T11:50:01Z.gz.sha256"},
+      {"name": "otr-public-replica_2026-05-16T03:13:48Z.gz"},
+      {"name": "otr-public-replica_2026-05-28T00:00:29Z.gz"},
+      {"name": "otr-public-replica_2026-06-03T23:20:30Z.gz"},
+      {"name": "otr-public-replica_2026-06-03T23:20:30Z.gz.sha256"}
+    ]
+  },
+  {
+    "items": [
+      {"name": "otr-public-replica_2026-07-28T11:45:01Z.gz"},
+      {"name": "otr-public-replica_2026-07-28T11:45:01Z.gz.sha256"},
+      {"name": "otr-public-replica_2026-08-04T11:45:01Z.gz"},
+      {"name": "otr-public-replica_2026-08-04T11:45:01Z.gz.sha256"},
+      {"name": "terms-of-use.txt"}
+    ]
+  }
+]

@@ -10,10 +10,10 @@ from otr_replay.discovery import (
     PROCESSOR_REPOSITORIES,
     _get,
     _parse_utc,
+    discover_replicas,
     download_replica,
     fetch_releases,
     merge_releases,
-    parse_index,
     select_release,
     select_replica,
     tag_key,
@@ -27,7 +27,19 @@ OTR = "osu-tournament-rating/otr"
 
 @pytest.fixture
 def replicas():
-    return parse_index((FIXTURES / "index.html").read_text())
+    first, second = json.loads((FIXTURES / "replica_pages.json").read_text())
+
+    def handler(request):
+        assert request.url.host == "storage.googleapis.com"
+        assert request.url.path == "/storage/v1/b/otr-public-replica/o"
+        token = request.url.params.get("pageToken")
+        if token is None:
+            return httpx.Response(200, json=first)
+        assert token == first["nextPageToken"]
+        return httpx.Response(200, json=second)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        return discover_replicas(client)
 
 
 @pytest.fixture
@@ -50,7 +62,7 @@ def tags():
     return json.loads((FIXTURES / "docker_tags.json").read_text())["results"]
 
 
-def test_parse_index_reads_iso_names_and_skips_companions_and_legacy(replicas):
+def test_discovery_reads_all_pages_and_skips_companions_and_legacy(replicas):
     names = [ref.name for ref in replicas]
     assert names == [
         "otr-public-replica_2026-08-04T11:45:01Z.gz",
@@ -60,11 +72,24 @@ def test_parse_index_reads_iso_names_and_skips_companions_and_legacy(replicas):
         "otr-public-replica_2026-05-16T03:13:48Z.gz",
         "otr-public-replica_2026-05-12T11:50:01Z.gz",
     ]
-    # The newest entry's href percent-encodes the colons; the name is decoded.
+    # Keep the original object name for checksum matching, but encode colons in the URL.
     assert replicas[0].timestamp == datetime(2026, 8, 4, 11, 45, 1, tzinfo=UTC)
     assert replicas[0].url.endswith("/otr-public-replica_2026-08-04T11%3A45%3A01Z.gz")
     assert replicas[5].timestamp == datetime(2026, 5, 12, 11, 50, 1, tzinfo=UTC)
     assert replicas[0].url.startswith("https://storage.googleapis.com/otr-public-replica/")
+
+
+@pytest.mark.parametrize("body", ["not JSON", '{"items":[{}]}'])
+def test_discovery_rejects_a_malformed_second_page(body):
+    first, _ = json.loads((FIXTURES / "replica_pages.json").read_text())
+    responses = iter([httpx.Response(200, json=first), httpx.Response(200, text=body)])
+    with (
+        httpx.Client(transport=httpx.MockTransport(lambda request: next(responses))) as client,
+        pytest.raises(ReplayError) as exc,
+    ):
+        discover_replicas(client)
+    assert exc.value.phase == "discovery"
+    assert "invalid" in exc.value.message
 
 
 def test_select_replica_picks_newest_at_or_before_instant(replicas):
