@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { waitForHydration } from './fixtures/hydration';
 import {
   TEST_AUDIT_MATCH_ID,
   TEST_AUDIT_GAME_ID,
@@ -50,8 +51,13 @@ const ENTITY_CASES: EntityCase[] = [
 ];
 
 async function gotoAudit(page: Page, route: string) {
-  await page.goto(route);
-  await page.waitForLoadState('networkidle');
+  await page.goto(route, { waitUntil: 'domcontentloaded' });
+  // The timeline and descendant counts load separately from the page header.
+  const main = page.getByRole('main');
+  await expect(main.getByTestId('audit-page-header')).toBeVisible({
+    timeout: 10000,
+  });
+  return main;
 }
 
 for (const entity of ENTITY_CASES) {
@@ -60,24 +66,24 @@ for (const entity of ENTITY_CASES) {
       test('displays the entity title and which record it is', async ({
         page,
       }) => {
-        await gotoAudit(page, entity.route);
+        const main = await gotoAudit(page, entity.route);
 
-        const header = page.locator('[data-testid="audit-page-header"]');
+        const header = main.locator('[data-testid="audit-page-header"]');
         await expect(header).toBeVisible({ timeout: 10000 });
 
-        const title = page.locator('[data-testid="audit-entity-title"]');
+        const title = main.locator('[data-testid="audit-entity-title"]');
         await expect(title).toBeVisible();
         await expect(title).not.toBeEmpty();
 
         await expect(
-          page.locator('[data-testid="audit-entity-description"]')
+          main.locator('[data-testid="audit-entity-description"]')
         ).toContainText(`#${entity.id}`);
       });
 
       test("back link goes to the entity's page", async ({ page }) => {
-        await gotoAudit(page, entity.route);
+        const main = await gotoAudit(page, entity.route);
 
-        const backLink = page
+        const backLink = main
           .locator('[data-testid="audit-page-header"]')
           .getByRole('link', { name: entity.backLink.name });
         await expect(backLink).toBeVisible({ timeout: 10000 });
@@ -94,9 +100,9 @@ for (const entity of ENTITY_CASES) {
       });
 
       test('shows a tab per descendant level', async ({ page }) => {
-        await gotoAudit(page, entity.route);
+        const main = await gotoAudit(page, entity.route);
 
-        const tabs = page.locator('[data-testid="audit-scope-tabs"]');
+        const tabs = main.locator('[data-testid="audit-scope-tabs"]');
         if (entity.descendantTabs.length === 0) {
           await expect(tabs).toHaveCount(0);
           return;
@@ -105,7 +111,7 @@ for (const entity of ENTITY_CASES) {
         await expect(tabs).toBeVisible({ timeout: 10000 });
         for (const tab of entity.descendantTabs) {
           await expect(
-            page.locator(`[data-testid="audit-tab-${tab}"]`)
+            main.locator(`[data-testid="audit-tab-${tab}"]`)
           ).toBeVisible();
         }
       });
@@ -113,35 +119,35 @@ for (const entity of ENTITY_CASES) {
 
     test.describe('Timeline Content', () => {
       test('shows change count in the toolbar', async ({ page }) => {
-        await gotoAudit(page, entity.route);
+        const main = await gotoAudit(page, entity.route);
 
-        const summary = page.locator('[data-testid="timeline-summary"]');
+        const summary = main.locator('[data-testid="timeline-summary"]');
         await expect(summary).toBeVisible({ timeout: 15000 });
         await expect(summary).toContainText(/\d+ changes?/);
       });
 
       test('renders timeline entries with their actions', async ({ page }) => {
-        await gotoAudit(page, entity.route);
+        const main = await gotoAudit(page, entity.route);
 
-        const entryList = page.locator('[data-testid="timeline-entry-list"]');
+        const entryList = main.locator('[data-testid="timeline-entry-list"]');
         await expect(entryList).toBeVisible({ timeout: 15000 });
 
-        const entries = page.locator('[data-testid="timeline-entry"]');
+        const entries = main.locator('[data-testid="timeline-entry"]');
         const count = await entries.count();
         expect(count).toBeGreaterThan(0);
 
-        const verbs = page.locator('[data-testid="timeline-action-badge"]');
+        const verbs = main.locator('[data-testid="timeline-action-badge"]');
         const verbCount = await verbs.count();
         expect(verbCount).toBeGreaterThan(0);
       });
 
       test('timeline entry expands to show field diffs', async ({ page }) => {
-        await gotoAudit(page, entity.route);
+        const main = await gotoAudit(page, entity.route);
 
-        const entryList = page.locator('[data-testid="timeline-entry-list"]');
+        const entryList = main.locator('[data-testid="timeline-entry-list"]');
         await expect(entryList).toBeVisible({ timeout: 15000 });
 
-        const entry = page
+        const entry = main
           .locator('[data-testid="timeline-entry"]')
           .filter({
             has: page.locator('[data-testid="timeline-entry-toggle"]'),
@@ -160,12 +166,12 @@ for (const entity of ENTITY_CASES) {
       });
 
       test('timeline entries display timestamps', async ({ page }) => {
-        await gotoAudit(page, entity.route);
+        const main = await gotoAudit(page, entity.route);
 
-        const entryList = page.locator('[data-testid="timeline-entry-list"]');
+        const entryList = main.locator('[data-testid="timeline-entry-list"]');
         await expect(entryList).toBeVisible({ timeout: 15000 });
 
-        const firstEntry = page
+        const firstEntry = main
           .locator('[data-testid="timeline-entry"]')
           .first();
         const timestamp = firstEntry.locator('time');
@@ -174,12 +180,13 @@ for (const entity of ENTITY_CASES) {
       });
 
       test('system events switch is kept in the address', async ({ page }) => {
-        await gotoAudit(page, entity.route);
+        const main = await gotoAudit(page, entity.route);
 
-        const toggle = page.locator('[data-testid="audit-show-system"]');
+        const toggle = main.locator('[data-testid="audit-show-system"]');
         await expect(toggle).toBeVisible({ timeout: 10000 });
         await expect(toggle).toHaveAttribute('aria-checked', 'false');
 
+        await waitForHydration(toggle);
         await toggle.click();
         await expect(toggle).toHaveAttribute('aria-checked', 'true');
         await expect(page).toHaveURL(/[?&]system=true/);
@@ -194,21 +201,21 @@ test.describe('Audit timeline on a phone', () => {
   test("a match's history fits the screen without sideways scroll", async ({
     page,
   }) => {
-    await gotoAudit(page, ROUTES.auditMatch(TEST_AUDIT_MATCH_ID));
+    const main = await gotoAudit(page, ROUTES.auditMatch(TEST_AUDIT_MATCH_ID));
 
-    const entries = page.locator('[data-testid="timeline-entry"]');
+    const entries = main.locator('[data-testid="timeline-entry"]');
     await expect(entries.first()).toBeVisible({ timeout: 15000 });
     expect(await entries.count()).toBeGreaterThan(1);
 
     // Open every entry, so the field diffs count toward the width too.
-    const closed = page.locator(
+    const closed = main.locator(
       '[data-testid="timeline-entry-toggle"][aria-expanded="false"]'
     );
     while ((await closed.count()) > 0) {
       await closed.first().click();
     }
     await expect(
-      page.locator('[data-testid="timeline-entry-diff"]').first()
+      main.locator('[data-testid="timeline-entry-diff"]').first()
     ).toBeVisible();
 
     const scrollWidth = await page.evaluate(
