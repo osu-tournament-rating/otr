@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import * as schema from '@otr/core/db/schema';
 import { db } from '@/lib/db';
 
-import { resolvePlayerIdFromKey } from '../player-resolve';
+import { resolvePlayerFromKey } from '../player-resolve';
 
 // Player pages look players up through DATABASE_URL, so this runs only when
 // that is the disposable test database. CI points both at the same one.
@@ -15,7 +15,7 @@ const enabled = !!url && process.env.DATABASE_URL === url;
 const OSU_ID = 999_114_902;
 const USERNAME = `Menami${OSU_ID}`;
 
-describe.skipIf(!enabled)('resolvePlayerIdFromKey by username', () => {
+describe.skipIf(!enabled)('player profile identity', () => {
   let playerId: number;
 
   beforeAll(async () => {
@@ -32,13 +32,22 @@ describe.skipIf(!enabled)('resolvePlayerIdFromKey by username', () => {
   });
 
   it('finds the player by their name in any case', async () => {
-    expect(await resolvePlayerIdFromKey(USERNAME.toLowerCase())).toBe(playerId);
+    expect(await resolvePlayerFromKey(USERNAME.toLowerCase())).toEqual({
+      id: playerId,
+      username: USERNAME,
+    });
+  });
+
+  it('returns the same profile and title by o!TR ID and osu! ID', async () => {
+    const identity = { id: playerId, username: USERNAME };
+    expect(await resolvePlayerFromKey(String(playerId))).toEqual(identity);
+    expect(await resolvePlayerFromKey(String(OSU_ID))).toEqual(identity);
   });
 
   it.each([
     ['an underscore', USERNAME.replace('e', '_')],
     ['a percent sign', '%'],
   ])('does not treat %s as a wildcard', async (_, key) => {
-    expect(await resolvePlayerIdFromKey(key)).toBeNull();
+    expect(await resolvePlayerFromKey(key)).toBeNull();
   });
 });

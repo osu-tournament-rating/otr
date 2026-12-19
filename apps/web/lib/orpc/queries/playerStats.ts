@@ -1,5 +1,3 @@
-import { cache } from 'react';
-
 import { orpc } from '@/lib/orpc/orpc';
 import type { PlayerStats as PlayerStatsResponse } from '@/lib/orpc/schema/playerStats';
 import { Ruleset } from '@otr/core/osu';
@@ -28,8 +26,3 @@ export async function getPlayerStats({
     ruleset,
   });
 }
-
-export const getPlayerStatsCached = cache(
-  async (playerId: number, dateMin?: Date, dateMax?: Date, ruleset?: Ruleset) =>
-    getPlayerStats({ id: playerId, dateMin, dateMax, ruleset })
-);

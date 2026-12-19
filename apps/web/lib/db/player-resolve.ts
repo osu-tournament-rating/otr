@@ -1,43 +1,31 @@
-import { db } from '@/lib/db';
-import * as schema from '@otr/core/db/schema';
-import { eq, ilike } from 'drizzle-orm';
+import { eq, ilike, type SQL } from 'drizzle-orm';
 
+import { players } from '@otr/core/db/schema';
 import { escapeLikePattern } from '@/app/server/oRPC/procedures/shared/likePattern';
+import { db } from '@/lib/db';
 
-const isStrictNumeric = (value: string): boolean => /^[0-9]+$/.test(value);
-const normaliseKey = (value: string): string => value.trim();
+async function findPlayer(where: SQL) {
+  const [player] = await db
+    .select({ id: players.id, username: players.username })
+    .from(players)
+    .where(where)
+    .limit(1);
+  return player ?? null;
+}
 
-export async function resolvePlayerIdFromKey(
-  key: string
-): Promise<number | null> {
-  const trimmed = normaliseKey(key);
+/** Numeric profile links prefer the o!TR ID, then the osu! ID, then the name. */
+export async function resolvePlayerFromKey(key: string) {
+  const trimmed = key.trim();
   if (!trimmed) return null;
 
-  if (isStrictNumeric(trimmed)) {
+  if (/^[0-9]+$/.test(trimmed)) {
     const numericKey = Number(trimmed);
+    const byId = await findPlayer(eq(players.id, numericKey));
+    if (byId) return byId;
 
-    const byId = await db
-      .select({ id: schema.players.id })
-      .from(schema.players)
-      .where(eq(schema.players.id, numericKey))
-      .limit(1);
-    if (byId[0]?.id) return byId[0].id;
-
-    const byOsuId = await db
-      .select({ id: schema.players.id })
-      .from(schema.players)
-      .where(eq(schema.players.osuId, numericKey))
-      .limit(1);
-    if (byOsuId[0]?.id) return byOsuId[0].id;
+    const byOsuId = await findPlayer(eq(players.osuId, numericKey));
+    if (byOsuId) return byOsuId;
   }
 
-  const byUsername = await db
-    .select({ id: schema.players.id })
-    .from(schema.players)
-    // Escaped, so the name matches only itself, in any case
-    .where(ilike(schema.players.username, escapeLikePattern(trimmed)))
-    .limit(1);
-  if (byUsername[0]?.id) return byUsername[0].id;
-
-  return null;
+  return findPlayer(ilike(players.username, escapeLikePattern(trimmed)));
 }

@@ -2,7 +2,7 @@ import { Ruleset } from '@otr/core/osu';
 import { ChartNoAxesColumnIncreasing, TriangleAlert } from 'lucide-react';
 import { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
-import { Suspense } from 'react';
+import { cache, Suspense } from 'react';
 import { z } from 'zod';
 
 import SectionErrorBoundary from '@/components/error/SectionErrorBoundary';
@@ -24,16 +24,13 @@ import {
 } from '@/components/player/PlayerSectionSkeletons';
 import PlayerTeammatesChart from '@/components/player/PlayerTeammatesChart';
 import PlayerTournamentsList from '@/components/player/PlayerTournamentsList';
-import { resolvePlayerIdFromKey } from '@/lib/db/player-resolve';
+import { resolvePlayerFromKey } from '@/lib/db/player-resolve';
 import { getPlayerBeatmapsCached } from '@/lib/orpc/queries/playerBeatmaps';
-import { getPlayerStatsCached } from '@/lib/orpc/queries/playerStats';
+import { getPlayerStats } from '@/lib/orpc/queries/playerStats';
 import { getPlayerTournamentHistoryCached } from '@/lib/orpc/queries/playerTournaments';
-import type {
-  PlayerRatingAdjustment,
-  PlayerStats,
-} from '@/lib/orpc/schema/playerStats';
+import type { PlayerRatingAdjustment } from '@/lib/orpc/schema/playerStats';
 import {
-  fetchOrpcOptional,
+  fetchOrpcOrNotFound,
   parseParamsOrNotFound,
 } from '@/lib/orpc/server-helpers';
 
@@ -57,54 +54,17 @@ const playerPageFilterSchema = z.object({
 
 type PlayerPageFilter = z.infer<typeof playerPageFilterSchema>;
 
+// Share the identity lookup between metadata and the page for this request.
+const getPlayerIdentity = cache(resolvePlayerFromKey);
+
 export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
-  const parsedParams = playerPageParamsSchema.safeParse(await params);
-
-  if (!parsedParams.success) {
-    return {
-      title: 'Player not found',
-    };
-  }
-
-  const decodedId = decodeURIComponent(parsedParams.data.id);
-  const playerData = await getPlayerData(decodedId, {});
-
-  if (!playerData) {
-    return {
-      title: 'Player not found',
-    };
-  }
-
-  return {
-    title: playerData.playerInfo.username,
-  };
-}
-
-/**
- * Resolves undefined only when the player does not exist. Every other failure
- * throws, so it reaches the error screen rather than the not-found page.
- */
-async function getPlayerData(
-  key: string,
-  filter: PlayerPageFilter
-): Promise<PlayerStats | undefined> {
-  const decodedKey = decodeURIComponent(key);
-  const playerId = (await resolvePlayerIdFromKey(decodedKey)) ?? 0;
-
-  if (playerId <= 0) {
-    return undefined;
-  }
-
-  return fetchOrpcOptional(() =>
-    getPlayerStatsCached(
-      playerId,
-      filter.dateMin,
-      filter.dateMax,
-      filter.ruleset
-    )
-  );
+  const parsed = playerPageParamsSchema.safeParse(await params);
+  const player = parsed.success
+    ? await getPlayerIdentity(parsed.data.id)
+    : null;
+  return { title: player?.username ?? 'Player not found' };
 }
 
 async function PlayerTournaments({
@@ -161,37 +121,25 @@ export default async function PlayerPage(props: PageProps) {
     playerPageParamsSchema,
     await props.params
   );
+  // Next encodes the page segment but passes metadata the decoded key.
+  const key = decodeURIComponent(id);
+  const player = await getPlayerIdentity(key);
+  if (!player) notFound();
+
+  const canonicalPlayerId = player.id;
+  if (String(canonicalPlayerId) !== key) {
+    const query = new URLSearchParams();
+    for (const [name, value] of Object.entries(searchParams)) {
+      if (value !== undefined)
+        query.set(name, Array.isArray(value) ? value[0] : value);
+    }
+    redirect(`/players/${canonicalPlayerId}${query.size ? `?${query}` : ''}`);
+  }
+
   const filter = playerPageFilterSchema.parse(searchParams);
-
-  const decodedId = decodeURIComponent(id);
-  const playerData = await getPlayerData(decodedId, filter);
-
-  if (!playerData) {
-    return notFound();
-  }
-
-  const canonicalPlayerId = playerData.playerInfo.id;
-
-  // Canonicalize the URL onto the o!TR ID
-  if (canonicalPlayerId && canonicalPlayerId.toString() !== decodedId) {
-    const queryString = new URLSearchParams(
-      Object.entries(searchParams).reduce(
-        (acc, [key, value]) => {
-          if (value !== undefined) {
-            acc[key] = Array.isArray(value) ? value[0] : value;
-          }
-          return acc;
-        },
-        {} as Record<string, string>
-      )
-    ).toString();
-
-    const redirectUrl = `/players/${playerData.playerInfo.id}${
-      queryString ? `?${queryString}` : ''
-    }`;
-
-    redirect(redirectUrl);
-  }
+  const playerData = await fetchOrpcOrNotFound(() =>
+    getPlayerStats({ id: canonicalPlayerId, ...filter })
+  );
 
   // The stats resolve a missing or invalid ruleset to the player's default
   const currentRuleset = playerData.ruleset;
