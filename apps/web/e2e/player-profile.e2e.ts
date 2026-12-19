@@ -67,6 +67,18 @@ test.describe('Player Profile Page', () => {
   });
 
   test.describe('Filters and UI Updates', () => {
+    test('redirects a profile alias to the canonical ID and keeps the selected ruleset', async ({
+      page,
+    }) => {
+      const query = `?ruleset=${Ruleset.Taiko}&dateMin=2024-01-01`;
+      await page.goto(`/players/0${TEST_PLAYER_ID}${query}`);
+
+      await expect(page).toHaveURL(
+        ROUTES.playerProfile(TEST_PLAYER_ID) + query
+      );
+      await expect(page.getByRole('radio', { name: 'taiko' })).toBeChecked();
+    });
+
     test('displays labelled ruleset chips', async ({ page }) => {
       await page.goto(ROUTES.playerProfile(TEST_PLAYER_ID));
       await page.waitForLoadState('networkidle');
@@ -289,6 +301,17 @@ test.describe('Player Profile Page', () => {
   });
 
   test.describe('Missing players', () => {
+    test('an encoded percent sign reaches the not-found page', async ({
+      page,
+    }) => {
+      await page.goto('/players/%25');
+
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Page not found' })
+      ).toBeVisible();
+      await expect(page).toHaveTitle('Player not found | o!TR');
+    });
+
     test('a player that does not exist shows the not-found page', async ({
       page,
     }) => {
