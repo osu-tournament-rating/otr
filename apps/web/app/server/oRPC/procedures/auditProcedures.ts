@@ -23,10 +23,9 @@ import {
 import type { DatabaseClient } from '@/lib/db';
 
 import { publicProcedure } from './base';
+import { adminNoteTargets } from './shared/adminNotes';
 import {
   getAuditTable,
-  getAdminNotesTable,
-  getAdminNotesTableNameString,
   getParentEntityJoinInfo,
   buildAuditEventKeyExpression,
   getTableNameString,
@@ -418,7 +417,7 @@ export const getEntityAuditTimeline = publicProcedure
     );
 
     const auditTableName = getTableNameString(entityType);
-    const notesTableName = getAdminNotesTableNameString(entityType);
+    const notesTable = adminNoteTargets[entityType].notes;
 
     // System rows carry no action user; they are noise unless explicitly requested.
     const auditScope = showSystem
@@ -428,7 +427,7 @@ export const getEntityAuditTimeline = publicProcedure
     const countResult = await context.db.execute(sql`
       SELECT
         (SELECT COUNT(*)::int FROM ${sql.raw(auditTableName)} WHERE ${auditScope}) AS audit_count,
-        (SELECT COUNT(*)::int FROM ${sql.raw(notesTableName)} WHERE reference_id = ${entityId}) AS note_count
+        (SELECT COUNT(*)::int FROM ${notesTable} WHERE reference_id = ${entityId}) AS note_count
     `);
     const { audit_count: auditCount, note_count: noteCount } = countResult
       .rows[0] as { audit_count: number; note_count: number };
@@ -445,7 +444,7 @@ export const getEntityAuditTimeline = publicProcedure
         WHERE ${auditScope}
         UNION ALL
         SELECT id AS item_id, 'note'::text AS item_type, created
-        FROM ${sql.raw(notesTableName)}
+        FROM ${notesTable}
         WHERE reference_id = ${entityId}
       ) merged
       ORDER BY created DESC
@@ -470,30 +469,24 @@ export const getEntityAuditTimeline = publicProcedure
           })
         : Promise.resolve([] as InternalAuditEntry[]),
       noteIds.length > 0
-        ? (async () => {
-            const notesTable = getAdminNotesTable(entityType);
-            return context.db
-              .select({
-                id: notesTable.id,
-                note: notesTable.note,
-                created: notesTable.created,
-                updated: notesTable.updated,
-                userId: schema.users.id,
-                playerId: schema.players.id,
-                osuId: schema.players.osuId,
-                username: schema.players.username,
-              })
-              .from(notesTable)
-              .leftJoin(
-                schema.users,
-                eq(schema.users.id, notesTable.adminUserId)
-              )
-              .leftJoin(
-                schema.players,
-                eq(schema.players.id, schema.users.playerId)
-              )
-              .where(inArray(notesTable.id, noteIds));
-          })()
+        ? context.db
+            .select({
+              id: notesTable.id,
+              note: notesTable.note,
+              created: notesTable.created,
+              updated: notesTable.updated,
+              userId: schema.users.id,
+              playerId: schema.players.id,
+              osuId: schema.players.osuId,
+              username: schema.players.username,
+            })
+            .from(notesTable)
+            .leftJoin(schema.users, eq(schema.users.id, notesTable.adminUserId))
+            .leftJoin(
+              schema.players,
+              eq(schema.players.id, schema.users.playerId)
+            )
+            .where(inArray(notesTable.id, noteIds))
         : Promise.resolve([] as AdminNoteRow[]),
       entityType === AuditEntityType.Tournament
         ? getUnauditedSubmission(context.db, entityId)

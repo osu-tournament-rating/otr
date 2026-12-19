@@ -4,7 +4,6 @@ import { asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 
 import * as schema from '@otr/core/db/schema';
-import { AdminNoteSchema, AdminNoteUserSchema } from '@/lib/orpc/schema/common';
 import {
   GameScoreSchema,
   MatchDetailSchema,
@@ -32,77 +31,10 @@ import {
   scoreReviewerUsernameSql,
 } from './shared/verificationDetails';
 import { deriveVerifiedWinRecord } from './shared/winRecord';
-
-type AdminNote = ReturnType<(typeof AdminNoteSchema)['parse']>;
-
-interface AdminNoteRow {
-  id: number;
-  referenceId: number;
-  note: string;
-  created: string;
-  updated: string | null;
-  userId: number | null;
-  userLastLogin: string | null;
-  playerId: number | null;
-  playerOsuId: number | null;
-  playerUsername: string | null;
-  playerCountry: string | null;
-  playerDefaultRuleset: number | null;
-}
-
-const FALLBACK_PLAYER = {
-  id: -1,
-  osuId: -1,
-  username: 'Unknown',
-  country: '',
-  defaultRuleset: Ruleset.Osu,
-  userId: null as number | null,
-};
-
-const FALLBACK_ADMIN_USER = {
-  id: -1,
-  lastLogin: null as string | null,
-  player: FALLBACK_PLAYER,
-};
-
-function mapAdminNote(row: AdminNoteRow): AdminNote {
-  const base = {
-    id: row.id,
-    referenceId: row.referenceId,
-    note: row.note,
-    created: row.created,
-    updated: row.updated ?? null,
-  } satisfies Pick<
-    AdminNote,
-    'id' | 'referenceId' | 'note' | 'created' | 'updated'
-  >;
-
-  if (row.userId != null && row.playerId != null) {
-    return {
-      ...base,
-      adminUser: AdminNoteUserSchema.parse({
-        id: row.userId,
-        lastLogin: row.userLastLogin ?? null,
-        player: PlayerSchema.parse({
-          id: row.playerId,
-          osuId: row.playerOsuId ?? -1,
-          username: row.playerUsername ?? 'Unknown',
-          country: row.playerCountry ?? '',
-          defaultRuleset: (row.playerDefaultRuleset ?? Ruleset.Osu) as Ruleset,
-          userId: row.userId,
-        }),
-      }),
-    };
-  }
-
-  return {
-    ...base,
-    adminUser: {
-      ...FALLBACK_ADMIN_USER,
-      player: { ...FALLBACK_PLAYER },
-    },
-  };
-}
+import {
+  fetchAdminNotes,
+  fetchAdminNotesByReference,
+} from './shared/adminNotes';
 
 export const getMatch = publicProcedure
   .input(
@@ -295,34 +227,6 @@ export const getMatch = publicProcedure
 
     const gameIds = gameRows.map((row) => row.id);
 
-    const gameAdminNotesPromise = gameIds.length
-      ? context.db
-          .select({
-            id: schema.gameAdminNotes.id,
-            referenceId: schema.gameAdminNotes.referenceId,
-            note: schema.gameAdminNotes.note,
-            created: schema.gameAdminNotes.created,
-            updated: schema.gameAdminNotes.updated,
-            userId: schema.users.id,
-            userLastLogin: schema.users.lastLogin,
-            playerId: schema.players.id,
-            playerOsuId: schema.players.osuId,
-            playerUsername: schema.players.username,
-            playerCountry: schema.players.country,
-            playerDefaultRuleset: defaultRulesetSql(schema.players.id),
-          })
-          .from(schema.gameAdminNotes)
-          .leftJoin(
-            schema.users,
-            eq(schema.users.id, schema.gameAdminNotes.adminUserId)
-          )
-          .leftJoin(
-            schema.players,
-            eq(schema.players.id, schema.users.playerId)
-          )
-          .where(inArray(schema.gameAdminNotes.referenceId, gameIds))
-      : Promise.resolve([]);
-
     const scoreRowsPromise = gameIds.length
       ? context.db
           .select({
@@ -422,29 +326,6 @@ export const getMatch = publicProcedure
       .where(eq(schema.ratingAdjustments.matchId, matchId))
       .orderBy(desc(schema.ratingAdjustments.timestamp));
 
-    const matchAdminNotesPromise = context.db
-      .select({
-        id: schema.matchAdminNotes.id,
-        referenceId: schema.matchAdminNotes.referenceId,
-        note: schema.matchAdminNotes.note,
-        created: schema.matchAdminNotes.created,
-        updated: schema.matchAdminNotes.updated,
-        userId: schema.users.id,
-        userLastLogin: schema.users.lastLogin,
-        playerId: schema.players.id,
-        playerOsuId: schema.players.osuId,
-        playerUsername: schema.players.username,
-        playerCountry: schema.players.country,
-        playerDefaultRuleset: defaultRulesetSql(schema.players.id),
-      })
-      .from(schema.matchAdminNotes)
-      .leftJoin(
-        schema.users,
-        eq(schema.users.id, schema.matchAdminNotes.adminUserId)
-      )
-      .leftJoin(schema.players, eq(schema.players.id, schema.users.playerId))
-      .where(eq(schema.matchAdminNotes.referenceId, matchId));
-
     const rosterRowsPromise = context.db
       .select({
         id: schema.matchRosters.id,
@@ -468,69 +349,29 @@ export const getMatch = publicProcedure
       .orderBy(asc(schema.matchMerges.mergedMatchId));
 
     const [
-      gameAdminNotesRows,
+      gameAdminNotesByGameId,
       scoreRows,
       playerMatchStatsRows,
       ratingAdjustmentsRows,
-      matchAdminNotesRows,
+      matchAdminNotes,
       rosterRows,
       mergedMatches,
     ] = await Promise.all([
-      gameAdminNotesPromise,
+      fetchAdminNotesByReference(context.db, schema.gameAdminNotes, gameIds),
       scoreRowsPromise,
       playerMatchStatsPromise,
       ratingAdjustmentsPromise,
-      matchAdminNotesPromise,
+      fetchAdminNotes(context.db, schema.matchAdminNotes, matchId),
       rosterRowsPromise,
       mergedMatchesPromise,
     ]);
 
     const scoreIds = scoreRows.map((row) => row.id);
 
-    const scoreAdminNotesRows = scoreIds.length
-      ? await context.db
-          .select({
-            id: schema.gameScoreAdminNotes.id,
-            referenceId: schema.gameScoreAdminNotes.referenceId,
-            note: schema.gameScoreAdminNotes.note,
-            created: schema.gameScoreAdminNotes.created,
-            updated: schema.gameScoreAdminNotes.updated,
-            userId: schema.users.id,
-            userLastLogin: schema.users.lastLogin,
-            playerId: schema.players.id,
-            playerOsuId: schema.players.osuId,
-            playerUsername: schema.players.username,
-            playerCountry: schema.players.country,
-            playerDefaultRuleset: defaultRulesetSql(schema.players.id),
-          })
-          .from(schema.gameScoreAdminNotes)
-          .leftJoin(
-            schema.users,
-            eq(schema.users.id, schema.gameScoreAdminNotes.adminUserId)
-          )
-          .leftJoin(
-            schema.players,
-            eq(schema.players.id, schema.users.playerId)
-          )
-          .where(inArray(schema.gameScoreAdminNotes.referenceId, scoreIds))
-      : [];
-
-    const scoreAdminNotesByScoreId = new Map<number, AdminNote[]>();
-    for (const noteRow of scoreAdminNotesRows as AdminNoteRow[]) {
-      const notes = scoreAdminNotesByScoreId.get(noteRow.referenceId) ?? [];
-      notes.push(mapAdminNote(noteRow));
-      scoreAdminNotesByScoreId.set(noteRow.referenceId, notes);
-    }
-
-    const gameAdminNotesByGameId = new Map<number, AdminNote[]>();
-    for (const noteRow of gameAdminNotesRows as AdminNoteRow[]) {
-      const notes = gameAdminNotesByGameId.get(noteRow.referenceId) ?? [];
-      notes.push(mapAdminNote(noteRow));
-      gameAdminNotesByGameId.set(noteRow.referenceId, notes);
-    }
-
-    const matchAdminNotes = (matchAdminNotesRows as AdminNoteRow[]).map((row) =>
-      mapAdminNote(row)
+    const scoreAdminNotesByScoreId = await fetchAdminNotesByReference(
+      context.db,
+      schema.gameScoreAdminNotes,
+      scoreIds
     );
 
     const scoresByGameId = new Map<number, typeof scoreRows>();
