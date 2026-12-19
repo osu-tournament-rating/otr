@@ -293,6 +293,17 @@ function toolbar(page: Page) {
   };
 }
 
+// A streamed copy can still be hidden outside the main landmark.
+async function openBeatmapLayouts(page: Page) {
+  await page.goto(ROUTES.beatmaps);
+  const main = page.getByRole('main');
+  const layoutGroup = main.getByRole('radiogroup', { name: 'Beatmap layout' });
+  await waitForHydration(
+    layoutGroup.getByRole('radio', { name: 'Table view' })
+  );
+  return { list: main.getByTestId('beatmap-list'), layoutGroup };
+}
+
 /** A pagination control by name, whichever of its two widths is showing. */
 function pageControl(page: Page, name: 'Next page' | 'Previous page') {
   return page
@@ -1328,17 +1339,14 @@ test.describe('Beatmaps Listing Page', () => {
 
     for (const width of [390, 768, 1023, 1024]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto(ROUTES.beatmaps);
+      const { list, layoutGroup } = await openBeatmapLayouts(page);
       await expect(
-        page.locator('[data-testid^="beatmap-list-row-"]').first()
+        list.locator('[data-testid^="beatmap-list-row-"]').first()
       ).toBeVisible({ timeout: 10000 });
 
       for (const layout of ['cards', 'compact', 'table'] as const) {
-        await page.getByTestId(`beatmap-layout-${layout}`).click();
-        await expect(page.getByTestId('beatmap-list')).toHaveAttribute(
-          'data-layout',
-          layout
-        );
+        await layoutGroup.getByTestId(`beatmap-layout-${layout}`).click();
+        await expect(list).toHaveAttribute('data-layout', layout);
 
         await expect
           .poll(
@@ -1359,20 +1367,18 @@ test.describe('Beatmaps Listing Page', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto(ROUTES.beatmaps);
+    const { list, layoutGroup } = await openBeatmapLayouts(page);
 
-    const list = page.getByTestId('beatmap-list');
-    const rows = page.locator('[data-testid^="beatmap-list-row-"]');
+    const rows = list.locator('[data-testid^="beatmap-list-row-"]');
     await expect(rows.first()).toBeVisible({ timeout: 10000 });
     const pageSize = await rows.count();
     expect(pageSize).toBeGreaterThanOrEqual(4);
 
     await expect(list).toHaveAttribute('data-layout', 'cards');
 
-    const layoutGroup = page.getByTestId('beatmap-layout-toggle');
-    const cardsOption = page.getByTestId('beatmap-layout-cards');
-    const compactOption = page.getByTestId('beatmap-layout-compact');
-    const tableOption = page.getByTestId('beatmap-layout-table');
+    const cardsOption = layoutGroup.getByTestId('beatmap-layout-cards');
+    const compactOption = layoutGroup.getByTestId('beatmap-layout-compact');
+    const tableOption = layoutGroup.getByTestId('beatmap-layout-table');
     await expect(layoutGroup).toHaveAttribute('aria-label', 'Beatmap layout');
     await expect(layoutGroup).toHaveAttribute('data-layout', 'cards');
     await expect(layoutGroup.getByRole('radio')).toHaveCount(3);
@@ -1397,7 +1403,7 @@ test.describe('Beatmaps Listing Page', () => {
     expect(Math.abs(fourthCard!.y - thirdCard!.y)).toBeLessThanOrEqual(1);
     expect(fourthCard!.x).toBeGreaterThan(thirdCard!.x);
 
-    const footers = await page
+    const footers = await list
       .locator('[data-testid="beatmap-data-summary"]')
       .evaluateAll((summaries) =>
         summaries.map((summary) => {
@@ -1521,20 +1527,15 @@ test.describe('Beatmaps Listing Page', () => {
     ).toBe('compact');
 
     await page.reload();
-    await expect(page.getByTestId('beatmap-list')).toHaveAttribute(
-      'data-layout',
-      'compact'
-    );
+    await expect(list).toHaveAttribute('data-layout', 'compact');
 
+    await waitForHydration(tableOption);
     await tableOption.click();
-    await expect(page.getByTestId('beatmap-list')).toHaveAttribute(
-      'data-layout',
-      'table'
-    );
+    await expect(list).toHaveAttribute('data-layout', 'table');
     await expect(tableOption).toHaveAttribute('aria-checked', 'true');
     await expect(compactOption).toHaveAttribute('aria-checked', 'false');
     await expect(
-      page.locator('table tbody [data-testid^="beatmap-list-row-"]')
+      list.locator('table tbody [data-testid^="beatmap-list-row-"]')
     ).toHaveCount(pageSize);
     // The unscoped selector sees the fallback rows too, hence the scoping.
     await expect(rows).toHaveCount(pageSize * 2);
@@ -1545,24 +1546,18 @@ test.describe('Beatmaps Listing Page', () => {
     ).toBe('table');
 
     await page.reload();
-    await expect(page.getByTestId('beatmap-list')).toHaveAttribute(
-      'data-layout',
-      'table'
-    );
+    await expect(list).toHaveAttribute('data-layout', 'table');
   });
 
   test('table headers keep the sort in the URL and in step with the select', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto(ROUTES.beatmaps);
-    await page.getByTestId('beatmap-layout-table').click();
-    await expect(page.getByTestId('beatmap-list')).toHaveAttribute(
-      'data-layout',
-      'table'
-    );
+    const { list, layoutGroup } = await openBeatmapLayouts(page);
+    await layoutGroup.getByTestId('beatmap-layout-table').click();
+    await expect(list).toHaveAttribute('data-layout', 'table');
 
-    const table = page.getByTestId('beatmap-list').locator('table');
+    const table = list.locator('table');
     const sortSelect = toolbar(page).sort;
     const srHeader = table.getByRole('columnheader', { name: 'SR' });
     await expect(srHeader).toHaveAttribute('aria-sort', 'none');
@@ -1596,12 +1591,12 @@ test.describe('Beatmaps Listing Page', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto(ROUTES.beatmaps);
-    await page.getByTestId('beatmap-layout-table').click();
+    const { list, layoutGroup } = await openBeatmapLayouts(page);
+    await layoutGroup.getByTestId('beatmap-layout-table').click();
 
-    const difficulties = page
-      .getByTestId('beatmap-list')
-      .locator('table tbody [data-testid="beatmap-difficulty-name"]');
+    const difficulties = list.locator(
+      'table tbody [data-testid="beatmap-difficulty-name"]'
+    );
     await expect(difficulties.first()).toBeVisible({ timeout: 10000 });
 
     // At least 48px ("[Hyp…"), or the whole name when it is shorter.
