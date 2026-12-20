@@ -2,7 +2,7 @@ import { ORPCError } from '@orpc/server';
 import { eq, inArray, sql } from 'drizzle-orm';
 
 import * as schema from '@otr/core/db/schema';
-import { withAuditUserId } from '@otr/core/db';
+import { withAdminEdit, withAuditUserId } from '@otr/core/db';
 import { cascadeGameRejection } from '@otr/core/db/rejection-cascade';
 import { cascadeGameVerification } from '@otr/core/db/verification-cascade';
 import { resolveGameVerification } from '@otr/core/db/verification-resolve';
@@ -58,7 +58,7 @@ export async function updateGameAdminHandler({
   }
 
   await context.db.transaction((tx) =>
-    withAuditUserId(tx, adminUserId, async () => {
+    withAdminEdit(tx, adminUserId, 'games', input.id, async () => {
       const shouldClearWarnings =
         input.verificationStatus === VerificationStatus.Verified ||
         input.verificationStatus === VerificationStatus.Rejected;

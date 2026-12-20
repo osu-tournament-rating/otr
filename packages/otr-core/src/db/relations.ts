@@ -14,15 +14,18 @@ import {
   beatmapAudits,
   beatmapAdminNotes,
   gameAudits,
+  gameModifications,
   gameRosters,
   gameScores,
   gameScoreAudits,
+  gameScoreModifications,
   beatmaps,
   filterReportPlayers,
   matches,
   gameAdminNotes,
   gameScoreAdminNotes,
   matchAudits,
+  matchModifications,
   matchRosters,
   matchAdminNotes,
   matchMerges,
@@ -37,6 +40,7 @@ import {
   playerTournamentStats,
   tournamentAdminNotes,
   tournamentAudits,
+  tournamentModifications,
   tournamentForumPosts,
   userSettings,
   beatmapAttributes,
@@ -188,6 +192,7 @@ export const gameAuditsRelations = relations(gameAudits, ({ one }) => ({
 }));
 
 export const gamesRelations = relations(games, ({ one, many }) => ({
+  modifications: many(gameModifications),
   gameAudits: many(gameAudits),
   gameRosters: many(gameRosters),
   gameScores: many(gameScores),
@@ -210,6 +215,7 @@ export const gameRostersRelations = relations(gameRosters, ({ one }) => ({
 }));
 
 export const gameScoresRelations = relations(gameScores, ({ one, many }) => ({
+  modifications: many(gameScoreModifications),
   game: one(games, {
     fields: [gameScores.gameId],
     references: [games.id],
@@ -269,6 +275,7 @@ export const filterReportPlayersRelations = relations(
 );
 
 export const matchesRelations = relations(matches, ({ one, many }) => ({
+  modifications: many(matchModifications),
   games: many(games),
   matchAudits: many(matchAudits),
   matchRosters: many(matchRosters),
@@ -357,6 +364,7 @@ export const matchAdminNotesRelations = relations(
 );
 
 export const tournamentsRelations = relations(tournaments, ({ one, many }) => ({
+  modifications: many(tournamentModifications),
   matches: many(matches),
   playerTournamentStats: many(playerTournamentStats),
   tournamentAdminNotes: many(tournamentAdminNotes),
@@ -606,3 +614,59 @@ export const dataReportsRelations = relations(dataReports, ({ one }) => ({
     relationName: 'dataReports_resolvedByUserId_users_id',
   }),
 }));
+
+export const tournamentModificationsRelations = relations(
+  tournamentModifications,
+  ({ one }) => ({
+    tournament: one(tournaments, {
+      fields: [tournamentModifications.objectId],
+      references: [tournaments.id],
+    }),
+    audit: one(tournamentAudits, {
+      fields: [tournamentModifications.auditId],
+      references: [tournamentAudits.id],
+    }),
+  })
+);
+
+export const matchModificationsRelations = relations(
+  matchModifications,
+  ({ one }) => ({
+    match: one(matches, {
+      fields: [matchModifications.objectId],
+      references: [matches.id],
+    }),
+    audit: one(matchAudits, {
+      fields: [matchModifications.auditId],
+      references: [matchAudits.id],
+    }),
+  })
+);
+
+export const gameModificationsRelations = relations(
+  gameModifications,
+  ({ one }) => ({
+    game: one(games, {
+      fields: [gameModifications.objectId],
+      references: [games.id],
+    }),
+    audit: one(gameAudits, {
+      fields: [gameModifications.auditId],
+      references: [gameAudits.id],
+    }),
+  })
+);
+
+export const gameScoreModificationsRelations = relations(
+  gameScoreModifications,
+  ({ one }) => ({
+    gameScore: one(gameScores, {
+      fields: [gameScoreModifications.objectId],
+      references: [gameScores.id],
+    }),
+    audit: one(gameScoreAudits, {
+      fields: [gameScoreModifications.auditId],
+      references: [gameScoreAudits.id],
+    }),
+  })
+);

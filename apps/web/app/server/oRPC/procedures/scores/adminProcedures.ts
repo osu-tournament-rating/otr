@@ -2,7 +2,7 @@ import { ORPCError } from '@orpc/server';
 import { eq, sql } from 'drizzle-orm';
 
 import * as schema from '@otr/core/db/schema';
-import { withAuditUserId } from '@otr/core/db';
+import { withAdminEdit, withAuditUserId } from '@otr/core/db';
 import {
   GameScoreAdminDeleteInputSchema,
   GameScoreAdminMutationResponseSchema,
@@ -36,7 +36,7 @@ export async function updateScoreAdminHandler({
   const { adminUserId } = ensureAdminSession(context.session);
 
   await context.db.transaction((tx) =>
-    withAuditUserId(tx, adminUserId, async () => {
+    withAdminEdit(tx, adminUserId, 'game_scores', input.id, async () => {
       const existing = await tx.query.gameScores.findFirst({
         columns: { id: true, mods: true },
         where: eq(schema.gameScores.id, input.id),
