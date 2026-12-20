@@ -6,7 +6,7 @@ import { cascadeTournamentRejection } from '@otr/core/db/rejection-cascade';
 import { cascadeTournamentVerification } from '@otr/core/db/verification-cascade';
 import { resolveTournamentVerification } from '@otr/core/db/verification-resolve';
 import { DataFetchStatus } from '@otr/core/db/data-fetch-status';
-import { withAuditUserId } from '@otr/core/db';
+import { withAdminEdit, withAuditUserId } from '@otr/core/db';
 import { parseForumTopicId } from '@otr/core/osu/forum';
 import { enqueueJob, enqueueJobs, JobQueue } from '@otr/core/jobs';
 import {
@@ -268,7 +268,7 @@ export async function updateTournamentAdminHandler({
       : null;
 
   await context.db.transaction((tx) =>
-    withAuditUserId(tx, adminUserId, async () => {
+    withAdminEdit(tx, adminUserId, 'tournaments', input.id, async () => {
       const verifiedByUserId = (() => {
         if (input.verificationStatus === undefined) {
           return undefined;

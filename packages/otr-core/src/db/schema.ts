@@ -1,5 +1,6 @@
 import {
   pgTable,
+  type AnyPgColumn,
   varchar,
   index,
   uniqueIndex,
@@ -2412,4 +2413,51 @@ export const userActivityDaily = pgTable(
       name: 'pk_user_activity_daily',
     }),
   ]
+);
+
+// The field value lives in the owning audit's changes[field].newValue.
+// Only the latest direct correction for each field is active. Keep the
+// links out of the tables exported in public database archives.
+function modificationTable<Name extends string>(
+  name: Name,
+  objectId: AnyPgColumn,
+  auditId: AnyPgColumn
+) {
+  return pgTable(
+    name,
+    {
+      objectId: integer('object_id')
+        .notNull()
+        .references(() => objectId, { onDelete: 'cascade' }),
+      field: text().notNull(),
+      auditId: integer('audit_id')
+        .notNull()
+        .references(() => auditId),
+    },
+    (t) => [primaryKey({ columns: [t.objectId, t.field] })]
+  );
+}
+
+export const tournamentModifications = modificationTable(
+  'tournament_modifications',
+  tournaments.id,
+  tournamentAudits.id
+);
+
+export const matchModifications = modificationTable(
+  'match_modifications',
+  matches.id,
+  matchAudits.id
+);
+
+export const gameModifications = modificationTable(
+  'game_modifications',
+  games.id,
+  gameAudits.id
+);
+
+export const gameScoreModifications = modificationTable(
+  'game_score_modifications',
+  gameScores.id,
+  gameScoreAudits.id
 );
