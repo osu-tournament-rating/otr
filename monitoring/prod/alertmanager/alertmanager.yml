@@ -14,3 +14,22 @@ receivers:
     discord_configs:
       - webhook_url_file: /tmp/discord_webhook_url
         send_resolved: true
+        title: >-
+          {{ .GroupLabels.alertname }}
+          {{- with .Alerts.Firing }} · {{ len . }} firing{{ end }}
+          {{- with .Alerts.Resolved }} · {{ len . }} resolved{{ end }}
+        # The Prometheus generator URL points inside Docker. The provisioned
+        # Grafana dashboards use the same string for their UID and slug.
+        message: |-
+          {{ range .Alerts -}}
+          {{ $resolved := eq .Status "resolved" -}}
+          **{{ if $resolved }}Last alert{{ else }}{{ .Labels.severity | title }}{{ end }}** · {{ .Annotations.summary }}
+          {{- with .Annotations.description }}
+          {{ . }}
+          {{- end }}
+          {{ if $resolved }}Resolved <t:{{ .EndsAt.Unix }}:R>{{ else }}Started <t:{{ .StartsAt.Unix }}:R>{{ end }}
+          {{- with .Labels.instance }} · `{{ . }}`{{ end }}
+
+          {{ end -}}
+          {{ $dashboard := or .CommonAnnotations.dashboard "overview" -}}
+          [Open in Grafana](https://grafana.otr.stagec.net/d/{{ $dashboard }}/{{ $dashboard }})
