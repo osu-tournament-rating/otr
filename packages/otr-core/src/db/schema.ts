@@ -2461,3 +2461,79 @@ export const gameScoreModifications = modificationTable(
   gameScores.id,
   gameScoreAudits.id
 );
+
+// A source observation is separate from the admin decision it protects.
+// Keep the latest source audit private, including a known null value.
+export const matchSources = modificationTable(
+  'match_sources',
+  matches.id,
+  matchAudits.id
+);
+export const gameSources = modificationTable(
+  'game_sources',
+  games.id,
+  gameAudits.id
+);
+export const gameScoreSources = modificationTable(
+  'game_score_sources',
+  gameScores.id,
+  gameScoreAudits.id
+);
+
+// Scope deletion decisions to the submission. Re-submitting a deleted
+// tournament gets a new match id, even for the same osu! lobby.
+export const removedGames = pgTable(
+  'removed_games',
+  {
+    matchId: integer('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'cascade' }),
+    osuId: bigint('osu_id', { mode: 'number' }).notNull(),
+    destinationGameId: integer('destination_game_id').references(
+      () => games.id,
+      { onDelete: 'set null' }
+    ),
+    auditId: integer('audit_id')
+      .notNull()
+      .references(() => gameAudits.id),
+  },
+  (t) => [
+    primaryKey({ columns: [t.matchId, t.osuId] }),
+    index('ix_removed_games_destination').on(t.destinationGameId),
+  ]
+);
+
+export const removedScores = pgTable(
+  'removed_scores',
+  {
+    matchId: integer('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'cascade' }),
+    osuGameId: bigint('osu_game_id', { mode: 'number' }).notNull(),
+    playerId: integer('player_id').notNull(),
+    auditId: integer('audit_id')
+      .notNull()
+      .references(() => gameScoreAudits.id),
+  },
+  (t) => [primaryKey({ columns: [t.matchId, t.osuGameId, t.playerId] })]
+);
+
+export const movedScores = pgTable('moved_scores', {
+  scoreId: integer('score_id')
+    .primaryKey()
+    .references(() => gameScores.id, { onDelete: 'cascade' }),
+  osuGameId: bigint('osu_game_id', { mode: 'number' }).notNull(),
+  auditId: integer('audit_id')
+    .notNull()
+    .references(() => gameScoreAudits.id),
+});
+
+export const legacyRefetches = pgTable('legacy_refetches', {
+  matchId: integer('match_id')
+    .primaryKey()
+    .references(() => matches.id, { onDelete: 'cascade' }),
+  pending: jsonb().$type<{
+    games: number[];
+    scores: { osuGameId: number; playerId: number }[];
+  }>(),
+});

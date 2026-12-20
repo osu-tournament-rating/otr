@@ -72,7 +72,7 @@ export class MatchAutomationChecks {
     }
 
     const eligibleGames = match.games.filter((game) => {
-      if (game.teamType !== TeamType.HeadToHead) {
+      if (game.protectedTeams || game.teamType !== TeamType.HeadToHead) {
         return false;
       }
 

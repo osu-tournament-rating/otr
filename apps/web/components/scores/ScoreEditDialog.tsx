@@ -1,5 +1,9 @@
 'use client';
 
+import {
+  useCorrections,
+  fieldName,
+} from '@/components/admin-forms/useCorrections';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AdminNoteRouteTarget, ScoreRejectionReason } from '@otr/core/osu';
 import { useRouter } from 'next/navigation';
@@ -97,6 +101,7 @@ export default function ScoreEditDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const router = useRouter();
+  const corrections = useCorrections('game_scores', score.id, open);
   const [pendingValues, setPendingValues] = useState<ScoreEditValues | null>(
     null
   );
@@ -121,6 +126,9 @@ export default function ScoreEditDialog({
     try {
       await orpc.scores.admin.update({
         id: score.id,
+        clearModifications: corrections.choices.length
+          ? corrections.choices
+          : undefined,
         scoreOverride: edited.scoreOverride,
         placement: edited.placement,
         maxCombo: edited.maxCombo,
@@ -164,6 +172,7 @@ export default function ScoreEditDialog({
           : 'Saved score updates'
       );
 
+      corrections.reset();
       form.reset(values);
       setAdminNote('');
       setPendingValues(null);
@@ -179,7 +188,12 @@ export default function ScoreEditDialog({
       (field) => JSON.stringify(values[field]) !== JSON.stringify(score[field])
     );
 
-    if (sensitiveChanged) {
+    if (
+      sensitiveChanged ||
+      corrections.choices.some((c) =>
+        SENSITIVE_FIELDS.some((f) => f === fieldName(c.field))
+      )
+    ) {
       setPendingValues(values);
       return;
     }
@@ -206,7 +220,10 @@ export default function ScoreEditDialog({
         open={open}
         onOpenChange={(next) => {
           if (savingWithNote) return;
-          if (!next) setPendingValues(null);
+          if (!next) {
+            setPendingValues(null);
+            corrections.reset();
+          }
           onOpenChange(next);
         }}
         size="lg"
@@ -239,9 +256,13 @@ export default function ScoreEditDialog({
             <>
               <Button
                 variant="outline"
-                onClick={() => form.reset()}
+                onClick={() => {
+                  form.reset();
+                  corrections.reset();
+                }}
                 disabled={
-                  !form.formState.isDirty || form.formState.isSubmitting
+                  (!form.formState.isDirty && !corrections.dirty) ||
+                  form.formState.isSubmitting
                 }
               >
                 Reset
@@ -249,7 +270,10 @@ export default function ScoreEditDialog({
               <Button
                 type="submit"
                 pending={form.formState.isSubmitting}
-                disabled={!form.formState.isValid || !form.formState.isDirty}
+                disabled={
+                  !form.formState.isValid ||
+                  (!form.formState.isDirty && !corrections.dirty)
+                }
               >
                 Save changes
               </Button>
@@ -280,6 +304,7 @@ export default function ScoreEditDialog({
           </>
         ) : (
           <>
+            {corrections.controls}
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField
                 control={form.control}

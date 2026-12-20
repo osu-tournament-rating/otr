@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import * as schema from './schema';
 
@@ -16,6 +16,7 @@ type QueryDb = {
         | {
             startTime: string | null;
             endTime: string | null;
+            modifications?: { field: string }[];
           }
         | null
         | undefined
@@ -56,6 +57,7 @@ export const syncTournamentDateRange = async (
 
   const tournament = await db.query.tournaments.findFirst({
     where: eq(schema.tournaments.id, tournamentId),
+    with: { modifications: { columns: { field: true } } },
     columns: {
       startTime: true,
       endTime: true,
@@ -69,46 +71,32 @@ export const syncTournamentDateRange = async (
     return;
   }
 
-  const nowIso = new Date().toISOString();
-
-  if (sortedDates.length === 0) {
-    if (tournament.startTime == null && tournament.endTime == null) {
-      return;
-    }
-
-    await db
-      .update(schema.tournaments)
-      .set({ startTime: null, endTime: null, updated: nowIso })
-      .where(eq(schema.tournaments.id, tournamentId));
-
-    logger?.info?.('Cleared tournament date range because no matches remain', {
-      tournamentId,
-    });
+  const protectedFields = new Set(
+    tournament.modifications?.map(({ field }) => field)
+  );
+  const startTime = protectedFields.has('start_time')
+    ? tournament.startTime
+    : (sortedDates.at(0)?.toISOString() ?? null);
+  const endTime = protectedFields.has('end_time')
+    ? tournament.endTime
+    : (sortedDates.at(-1)?.toISOString() ?? null);
+  if (tournament.startTime === startTime && tournament.endTime === endTime)
     return;
-  }
 
-  const computedStart = sortedDates[0].toISOString();
-  const computedEnd = sortedDates[sortedDates.length - 1].toISOString();
-
-  if (
-    tournament.startTime === computedStart &&
-    tournament.endTime === computedEnd
-  ) {
-    return;
-  }
-
+  // Keep a concurrent edit made after this snapshot, too.
   await db
     .update(schema.tournaments)
-    .set({
-      startTime: computedStart,
-      endTime: computedEnd,
-      updated: nowIso,
-    })
-    .where(eq(schema.tournaments.id, tournamentId));
-
-  logger?.info?.('Updated tournament date range from matches', {
+    .set({ startTime, endTime, updated: new Date().toISOString() })
+    .where(
+      and(
+        eq(schema.tournaments.id, tournamentId),
+        sql`${schema.tournaments.startTime} IS NOT DISTINCT FROM ${tournament.startTime}::timestamptz`,
+        sql`${schema.tournaments.endTime} IS NOT DISTINCT FROM ${tournament.endTime}::timestamptz`
+      )
+    );
+  logger?.info?.('Synchronized tournament dates from matches', {
     tournamentId,
-    startTime: computedStart,
-    endTime: computedEnd,
+    startTime,
+    endTime,
   });
 };

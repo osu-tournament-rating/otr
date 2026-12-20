@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import { withAuditUserId } from '@otr/core/db';
 import * as schema from '@otr/core/db/schema';
@@ -83,6 +83,7 @@ type GameRosterRow = {
 };
 
 type GameRow = {
+  protectedTeams?: boolean;
   id: number;
   osuId: number;
   matchId: number;
@@ -228,6 +229,18 @@ export class TournamentAutomationCheckService {
           },
           with: {
             games: {
+              // Follow-up checks must not replace protected sides with
+              // synthetic team colors.
+              extras: (game) => ({
+                protectedTeams: sql<boolean>`exists(
+                  select from game_modifications where object_id=${game.id} and field='team_type'
+                  union all select from game_sources where object_id=${game.id} and field='team_type'
+                  union all select from game_scores s where s.game_id=${game.id} and (
+                    exists(select from game_score_modifications where object_id=s.id and field='team')
+                    or exists(select from game_score_sources where object_id=s.id and field='team')
+                  )
+                )`.as('protected_teams'),
+              }),
               columns: {
                 id: true,
                 osuId: true,
@@ -650,6 +663,7 @@ const mapMatch = (match: MatchRow): AutomationMatch => ({
 });
 
 const mapGame = (game: GameRow): AutomationGame => ({
+  protectedTeams: game.protectedTeams,
   id: game.id,
   osuId: game.osuId,
   matchId: game.matchId,

@@ -47,7 +47,7 @@ export async function withAdminEdit<T>(
   // settings instead of masking the original error with another statement.
   const result = await operation();
   await tx.execute(
-    sql`select set_config('otr.audit_user_id', '', true),set_config('otr.admin_edit','',true)`
+    sql`select set_config('otr.audit_user_id', '', true),set_config('otr.admin_edit','',true),set_config('otr.restore_fields','',true)`
   );
   return result;
 }

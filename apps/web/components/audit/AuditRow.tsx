@@ -212,7 +212,10 @@ export function AuditChanges({
   className,
 }: {
   entityType: AuditEntityType;
-  changes: Record<string, { originalValue: unknown; newValue: unknown }>;
+  changes: Record<
+    string,
+    { originalValue: unknown; newValue: unknown; modification?: string }
+  >;
   users?: ReferencedUsers;
   className?: string;
 }) {
@@ -225,7 +228,22 @@ export function AuditChanges({
           field={field}
           change={change}
           users={users}
-          renderValue={renderStatusValue}
+          renderValue={(value, side) => (
+            <>
+              {renderStatusValue(value)}
+              {side === 'new' && change.modification && (
+                <span className="ml-2 text-xs text-muted-foreground">
+                  {change.modification === 'refresh'
+                    ? 'Source value updated'
+                    : change.modification === 'clear'
+                      ? 'Correction cleared'
+                      : change.modification === 'preserve'
+                        ? 'Stored value retained'
+                        : 'Correction saved'}
+                </span>
+              )}
+            </>
+          )}
         />
       ))}
     </AuditChangeList>

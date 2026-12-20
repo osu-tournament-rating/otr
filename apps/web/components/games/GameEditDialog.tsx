@@ -1,5 +1,6 @@
 'use client';
 
+import { useCorrections } from '@/components/admin-forms/useCorrections';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   GameRejectionReason,
@@ -74,6 +75,7 @@ export default function GameEditDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const router = useRouter();
+  const corrections = useCorrections('games', game.id, open);
   const [pendingValues, setPendingValues] = useState<GameEditValues | null>(
     null
   );
@@ -115,6 +117,9 @@ export default function GameEditDialog({
     try {
       await orpc.games.admin.update({
         id: game.id,
+        clearModifications: corrections.choices.length
+          ? corrections.choices
+          : undefined,
         ruleset: edited.ruleset,
         scoringType: edited.scoringType,
         teamType: edited.teamType,
@@ -126,6 +131,7 @@ export default function GameEditDialog({
         children,
       });
 
+      corrections.reset();
       form.reset(values);
       saveToast();
       setPendingValues(null);
@@ -166,7 +172,10 @@ export default function GameEditDialog({
       <DialogTemplate
         open={open}
         onOpenChange={(next) => {
-          if (!next) setPendingValues(null);
+          if (!next) {
+            setPendingValues(null);
+            corrections.reset();
+          }
           onOpenChange(next);
         }}
         size="lg"
@@ -190,9 +199,13 @@ export default function GameEditDialog({
             <>
               <Button
                 variant="outline"
-                onClick={() => form.reset()}
+                onClick={() => {
+                  form.reset();
+                  corrections.reset();
+                }}
                 disabled={
-                  !form.formState.isDirty || form.formState.isSubmitting
+                  (!form.formState.isDirty && !corrections.dirty) ||
+                  form.formState.isSubmitting
                 }
               >
                 Reset
@@ -200,7 +213,10 @@ export default function GameEditDialog({
               <Button
                 type="submit"
                 pending={form.formState.isSubmitting}
-                disabled={!form.formState.isValid || !form.formState.isDirty}
+                disabled={
+                  !form.formState.isValid ||
+                  (!form.formState.isDirty && !corrections.dirty)
+                }
               >
                 Save changes
               </Button>
@@ -215,6 +231,7 @@ export default function GameEditDialog({
           />
         ) : (
           <>
+            {corrections.controls}
             <div className="grid gap-4 sm:grid-cols-3">
               <FormField
                 control={form.control}

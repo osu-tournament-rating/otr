@@ -1,10 +1,13 @@
 import { afterAll, beforeEach, describe, expect, it } from 'bun:test';
-import { eq, like } from 'drizzle-orm';
+import { eq, like, sql } from 'drizzle-orm';
 
+import { syncTournamentDateRange, withAuditUserId } from '@otr/core/db';
 import * as schema from '@otr/core/db/schema';
 import { Ruleset, VerificationStatus } from '@otr/core/osu';
 import type { LazerMod } from '@otr/core/osu/lazer-mods';
 
+import { readExclusions } from '../matches/refetchExclusions';
+import { readCorrections } from '../shared/corrections';
 import { updateGameAdminHandler } from '../games/adminProcedures';
 import { updateMatchAdminHandler } from '../matches/matchAdminHandlers';
 import { updateScoreAdminHandler } from '../scores/adminProcedures';
@@ -61,6 +64,148 @@ describe.skipIf(!testDatabaseUrl)('admin saves of edited fields only', () => {
   });
 
   const context = () => ({ db, session: adminSession(adminId) });
+
+  it('preserves a corrected tournament start time when match dates are synchronized', async () => {
+    const id = seeded.tournamentId;
+    const startTime = '2025-12-15T00:00:00.000Z';
+    await updateTournamentAdminHandler({
+      input: { id, startTime },
+      context: context(),
+    });
+    await syncTournamentDateRange(db, id);
+    const t = await db.query.tournaments.findFirst({
+      where: eq(schema.tournaments.id, id),
+    });
+    expect(new Date(t!.startTime!).toISOString()).toBe(startTime);
+  });
+
+  it('restores only the selected deleted play on the next refetch and audits the release', async () => {
+    const id = seeded.matchIds[0]!;
+    const gameId = seeded.gameIds[0]!;
+    const sid = seeded.scoreIds[0]!;
+    await db.transaction((tx) =>
+      withAuditUserId(tx, adminId, async () => {
+        await tx.delete(schema.gameScores).where(eq(schema.gameScores.id, sid));
+        await tx.delete(schema.games).where(eq(schema.games.id, gameId));
+      })
+    );
+    const items = await readExclusions(db, id);
+    const game = items.filter((i) => i.playerId === null);
+    expect(game).toHaveLength(1);
+    const restore = () =>
+      updateMatchAdminHandler({
+        input: { id, restorePlays: game },
+        context: context(),
+      });
+    await restore();
+    await expect(restore()).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await readExclusions(db, id)).toEqual(
+      items.filter((i) => i.playerId !== null)
+    );
+    const entries = await pool.query(
+      `select action_user_id, changes->'excluded_plays'->'originalValue' as restored from match_audits where reference_id=$1 and changes ? 'excluded_plays'`,
+      [id]
+    );
+    expect(entries.rows).toEqual([{ action_user_id: adminId, restored: game }]);
+  });
+
+  it('restores a name and rejects its match in a single save', async () => {
+    const id = seeded.matchIds[0]!;
+    await updateMatchAdminHandler({
+      input: { id, name: 'Edited' },
+      context: context(),
+    });
+    await observeName('Original');
+    const clearModifications = await readCorrections(db, 'matches', id);
+    await updateMatchAdminHandler({
+      input: {
+        id,
+        clearModifications,
+        verificationStatus: VerificationStatus.Rejected,
+      },
+      context: context(),
+    });
+    expect(
+      await db.query.matches.findFirst({ where: eq(schema.matches.id, id) })
+    ).toMatchObject({
+      name: 'Original',
+      verificationStatus: VerificationStatus.Rejected,
+    });
+  });
+
+  const observeName = async (name: string) =>
+    db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('otr.refetch','on',true)`);
+      await tx
+        .update(schema.matches)
+        .set({ name })
+        .where(eq(schema.matches.id, seeded.matchIds[0]!));
+    });
+
+  it.each(['Original', 'Fixed'])(
+    'can restore the latest value %s, even when osu! matches the correction',
+    async (name) => {
+      const id = seeded.matchIds[0]!;
+      await updateMatchAdminHandler({
+        input: { id, name: 'Fixed', endTime: '2026-06-01T00:00:00Z' },
+        context: context(),
+      });
+      await observeName(name);
+      await observeName(name);
+      const active = await readCorrections(db, 'matches', id);
+      const selected = active.filter((item) => item.field === 'name');
+      expect(selected).toHaveLength(1);
+      await updateMatchAdminHandler({
+        input: { id, clearModifications: selected },
+        context: context(),
+      });
+      const match = await db.query.matches.findFirst({
+        where: eq(schema.matches.id, id),
+        with: { modifications: true },
+      });
+      expect(match?.name).toBe(name);
+      expect(match?.modifications.map((m) => m.field)).toEqual(['end_time']);
+      expect(
+        (
+          await pool.query(
+            `SELECT changes->'name'->>'modification' AS op FROM match_audits
+      WHERE reference_id=$1 AND action_type=1 AND changes ? 'name' ORDER BY id`,
+            [id]
+          )
+        ).rows
+      ).toEqual([{ op: 'set' }, { op: 'preserve' }, { op: 'clear' }]);
+      await observeName('Next');
+      expect(
+        (await db.query.matches.findFirst({ where: eq(schema.matches.id, id) }))
+          ?.name
+      ).toBe('Next');
+    }
+  );
+
+  it('refuses stale restore requests after another refetch or admin save', async () => {
+    const id = seeded.matchIds[0]!;
+    const save = (name: string) =>
+      updateMatchAdminHandler({ input: { id, name }, context: context() });
+    await save('Corrected');
+    await observeName('First');
+    const restore = (
+      clearModifications: Awaited<ReturnType<typeof readCorrections>>
+    ) =>
+      updateMatchAdminHandler({
+        input: { id, clearModifications },
+        context: context(),
+      });
+    const first = await readCorrections(db, 'matches', id);
+    await observeName('Second');
+    await expect(restore(first)).rejects.toMatchObject({ code: 'CONFLICT' });
+    const second = await readCorrections(db, 'matches', id);
+    await save('Replacement');
+    await expect(restore(second)).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(
+      (await db.query.matches.findFirst({ where: eq(schema.matches.id, id) }))
+        ?.name
+    ).toBe('Replacement');
+  });
 
   it('keeps a tournament’s dates, status and reviewer when only its abbreviation is saved', async () => {
     await db

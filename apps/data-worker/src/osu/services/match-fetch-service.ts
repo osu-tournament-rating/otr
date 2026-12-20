@@ -1,3 +1,4 @@
+import { prepareRefetch, type Refetch } from './refetch';
 import { and, eq, not } from 'drizzle-orm';
 import type { API, Match } from 'osu-api-v2-js';
 
@@ -130,10 +131,6 @@ export class MatchFetchService {
     }
   ): Promise<boolean> {
     const nowIso = new Date().toISOString();
-    const tournamentRuleset = coerceNumericEnumValue(
-      Ruleset,
-      matchRow.tournament?.ruleset
-    );
 
     await this.db
       .update(schema.matches)
@@ -171,15 +168,26 @@ export class MatchFetchService {
     );
 
     const mergedInto = await this.db.transaction(async (tx) => {
+      const refetch = await prepareRefetch(
+        tx,
+        matchRow.id,
+        matchRow.tournamentId
+      );
+      const tournamentRuleset = coerceNumericEnumValue(
+        Ruleset,
+        refetch.ruleset
+      );
       // Another match holding these games means this match was merged into
       // it, so it takes its place in match_merges instead of taking the games.
       const holderMatchId = await findMatchHoldingGames(
         tx,
         matchRow.id,
-        gameEvents.map((event) => event.game!.id)
+        gameEvents.map((event) => event.game!.id).filter(refetch.canHold),
+        false
       );
 
       if (holderMatchId != null) {
+        await refetch.finish();
         await mergeMatchesInto(tx, holderMatchId, [
           {
             id: matchRow.id,
@@ -212,12 +220,29 @@ export class MatchFetchService {
         await getOrCreatePlayerId(tx, userId, meta);
       }
 
-      const isMatchRejected =
-        matchRow.verificationStatus === VerificationStatus.Rejected;
+      const isMatchRejected = refetch.status === VerificationStatus.Rejected;
       const rejectedGameIds = new Set<number>();
 
       for (const event of gameEvents) {
         const game = event.game!;
+        const target = refetch.route(game.id);
+        if (target === null) continue;
+        if (target) {
+          await this.processScores({
+            tx,
+            gameId: target.id,
+            game,
+            ruleset: target.ruleset,
+            matchVerificationStatus: refetch.status,
+            gameVerificationStatus: target.verification_status,
+            userMap,
+            nowIso,
+            refetch,
+          });
+          if (target.verification_status === VerificationStatus.Rejected)
+            rejectedGameIds.add(target.id);
+          continue;
+        }
         const rawRuleset = convertRuleset(game.mode_int ?? game.mode);
         const ruleset = resolveRulesetWithTournament(
           rawRuleset,
@@ -258,7 +283,10 @@ export class MatchFetchService {
         }
 
         const existingGame = await tx.query.games.findFirst({
-          where: eq(schema.games.osuId, game.id),
+          where: and(
+            eq(schema.games.matchId, matchRow.id),
+            eq(schema.games.osuId, game.id)
+          ),
           columns: {
             id: true,
             verificationStatus: true,
@@ -290,7 +318,7 @@ export class MatchFetchService {
           let verificationStatus = VerificationStatus.None;
           let rejectionReason = 0;
 
-          if (matchRow.verificationStatus === VerificationStatus.Rejected) {
+          if (refetch.status === VerificationStatus.Rejected) {
             verificationStatus = VerificationStatus.Rejected;
             rejectionReason = GameRejectionReason.RejectedMatch;
           }
@@ -320,9 +348,10 @@ export class MatchFetchService {
         await this.processScores({
           tx,
           gameId,
+          refetch,
           game,
           ruleset,
-          matchVerificationStatus: matchRow.verificationStatus,
+          matchVerificationStatus: refetch.status,
           gameVerificationStatus:
             gameVerificationStatus ?? VerificationStatus.None,
           userMap,
@@ -337,6 +366,7 @@ export class MatchFetchService {
         }
       }
 
+      await refetch.finish();
       if (isMatchRejected) {
         await cascadeMatchRejection(tx, [matchRow.id], {
           updatedAt: nowIso,
@@ -487,9 +517,10 @@ export class MatchFetchService {
         }
       }
 
-      // Avoid infinite loops in abnormal cases
+      // A partial first comparison could allow a later page to recreate
+      // games removed before we had deletion records.
       if (!progressed) {
-        break;
+        throw new Error('Incomplete match event pagination');
       }
     }
 
@@ -503,6 +534,7 @@ export class MatchFetchService {
   private async processScores(options: {
     tx: Pick<DatabaseClient, 'query' | 'insert' | 'update'>;
     gameId: number;
+    refetch: Refetch;
     game: MatchGame;
     ruleset: Ruleset;
     matchVerificationStatus: number;
@@ -549,6 +581,7 @@ export class MatchFetchService {
         userId,
         userMap.get(userId)
       );
+      if (options.refetch.skipScore(game.id, gameId, playerId)) continue;
       const team = convertTeam(score.match?.team ?? 'none');
       const mods = convertModsToFlags(score.mods ?? []);
       const rawScore = score.total_score ?? 0;
@@ -560,7 +593,6 @@ export class MatchFetchService {
       const baseValues = {
         rawScore,
         adjustedScore: adjustedScore === rawScore ? null : adjustedScore,
-        placement: 0,
         accuracy: score.accuracy,
         pp: score.pp ?? null,
         maxCombo: score.max_combo ?? 0,
@@ -596,26 +628,10 @@ export class MatchFetchService {
       const existing = scoreMap.get(playerId);
 
       if (existing) {
-        let verificationStatus = existing.verificationStatus;
-        let rejectionReason = 0;
-
-        if (
-          matchVerificationStatus === VerificationStatus.Rejected ||
-          gameVerificationStatus === VerificationStatus.Rejected
-        ) {
-          verificationStatus = VerificationStatus.Rejected;
-          rejectionReason = ScoreRejectionReason.RejectedGame;
-        }
-
         await tx
           .update(schema.gameScores)
-          .set({
-            ...baseValues,
-            verificationStatus,
-            rejectionReason,
-          })
+          .set(baseValues)
           .where(eq(schema.gameScores.id, existing.id));
-
         continue;
       }
 
@@ -634,6 +650,7 @@ export class MatchFetchService {
         gameId,
         playerId,
         ...baseValues,
+        placement: 0,
         verificationStatus,
         rejectionReason,
       });

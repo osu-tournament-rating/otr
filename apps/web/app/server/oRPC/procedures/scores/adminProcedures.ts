@@ -1,3 +1,4 @@
+import { clearCorrections } from '../shared/corrections';
 import { ORPCError } from '@orpc/server';
 import { eq, sql } from 'drizzle-orm';
 
@@ -48,6 +49,7 @@ export async function updateScoreAdminHandler({
         });
       }
 
+      await clearCorrections(tx, 'game_scores', input);
       await tx
         .update(schema.gameScores)
         .set({

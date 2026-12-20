@@ -1,0 +1,150 @@
+import { eq, sql } from 'drizzle-orm';
+import { legacyRefetches } from '@otr/core/db/schema';
+import type { DatabaseClient } from '../../db';
+
+type Transaction = Parameters<Parameters<DatabaseClient['transaction']>[0]>[0];
+
+type Game = {
+  ruleset: number;
+  id: number;
+  osu_id: string;
+  verification_status: number;
+};
+
+/** No network operations under these locks. Read decisions only after any
+ * competing editor has committed, in match, game, score order. */
+export async function prepareRefetch(
+  tx: Transaction,
+  matchId: number,
+  tournamentId: number
+) {
+  const match = await tx.execute<{
+    verification_status: number;
+    ruleset: number;
+  }>(sql`
+    SELECT m.verification_status,t.ruleset FROM matches m
+    JOIN tournaments t ON m.tournament_id=t.id
+    WHERE m.id=${matchId} AND t.id=${tournamentId} FOR UPDATE OF m`);
+  if (!match.rows[0]) throw new Error('Match removed or moved while fetching');
+
+  const games = await tx.execute<Game>(sql`
+    SELECT id,osu_id,ruleset,verification_status FROM games WHERE match_id=${matchId}
+    ORDER BY id FOR UPDATE`);
+  const scores = await tx.execute<{
+    game_id: number;
+    player_id: number;
+    osu_id: string;
+  }>(sql`
+    SELECT s.game_id,s.player_id,coalesce(m.osu_game_id,g.osu_id) AS osu_id
+    FROM game_scores s JOIN games g ON s.game_id=g.id
+    LEFT JOIN moved_scores m ON s.id=m.score_id
+    WHERE g.match_id=${matchId} ORDER BY s.id FOR UPDATE OF s`);
+  const removed = await tx.execute<{
+    osu_id: string;
+    player_id: number | null;
+    destination_game_id: number | null;
+  }>(sql`
+    SELECT osu_id,NULL AS player_id,destination_game_id FROM removed_games WHERE match_id=${matchId}
+    UNION ALL
+    SELECT osu_game_id,player_id,NULL FROM removed_scores WHERE match_id=${matchId}`);
+  const legacy = await tx.execute<{
+    pending: typeof legacyRefetches.$inferSelect.pending;
+  }>(sql`
+    SELECT pending FROM legacy_refetches WHERE match_id=${matchId}`);
+  const snapshot = legacy.rows[0];
+  const comparing = snapshot?.pending === null;
+  const knownGames = new Map(games.rows.map((g) => [Number(g.osu_id), g]));
+  const targets = new Map(games.rows.map((g) => [g.id, g]));
+  const knownScores = new Map(
+    scores.rows.map((s) => [`${s.game_id}/${s.player_id}`, Number(s.osu_id)])
+  );
+  const removedScores = new Set<string>();
+  const redirects = new Map<number, Game | null>();
+  for (const row of removed.rows) {
+    if (row.player_id != null)
+      removedScores.add(`${row.osu_id}/${row.player_id}`);
+    else {
+      const target =
+        row.destination_game_id == null
+          ? null
+          : targets.get(row.destination_game_id);
+      if (target === undefined || knownGames.has(Number(row.osu_id)))
+        throw new Error('Conflicting game destinations');
+      redirects.set(Number(row.osu_id), target);
+    }
+  }
+  const pendingGames = new Set(snapshot?.pending?.games);
+  const pendingScores = new Map(
+    (snapshot?.pending?.scores ?? []).map((s) => [
+      `${s.osuGameId}/${s.playerId}`,
+      s,
+    ])
+  );
+  const seen = new Set<string>();
+  const lateScores: { gameId: number; playerId: number; osuGameId: number }[] =
+    [];
+  await tx.execute(sql`SELECT set_config('otr.refetch','on',true),
+    set_config('otr.first_comparison',${comparing ? 'on' : 'off'},true)`);
+  return {
+    status: match.rows[0].verification_status,
+    ruleset: match.rows[0].ruleset,
+    canHold(osuId: number) {
+      return (
+        !redirects.has(osuId) &&
+        !pendingGames.has(osuId) &&
+        (!comparing || knownGames.has(osuId))
+      );
+    },
+    // A removed game has no target. A merged child contributes scores only.
+    route(osuId: number) {
+      if (redirects.has(osuId)) return redirects.get(osuId);
+      if (comparing && !knownGames.has(osuId)) pendingGames.add(osuId);
+      return pendingGames.has(osuId) ? null : undefined;
+    },
+    skipScore(osuGameId: number, gameId: number, playerId: number) {
+      const source = `${osuGameId}/${playerId}`;
+      const destination = `${gameId}/${playerId}`;
+
+      const owner = knownScores.get(destination);
+      if (removedScores.has(source)) return true;
+      if (comparing && owner === undefined)
+        pendingScores.set(source, { osuGameId, playerId });
+      if (pendingScores.has(source)) return true;
+      if ((owner !== undefined && owner !== osuGameId) || seen.has(destination))
+        throw new Error(
+          'Conflicting score sources for a player in a merged game'
+        );
+      if (owner === undefined && redirects.has(osuGameId))
+        lateScores.push({ gameId, playerId, osuGameId });
+      seen.add(destination);
+      return false;
+    },
+    async finish() {
+      // A newly reported score in a merged play has a creation audit
+      // instead of a move. Preserve its source for the next fetch.
+      for (const { gameId, playerId, osuGameId } of lateScores) {
+        const inserted =
+          await tx.execute(sql`INSERT INTO moved_scores(score_id,osu_game_id,audit_id)
+          SELECT s.id,${osuGameId},a.id FROM game_scores s JOIN game_score_audits a ON a.reference_id=s.id
+          WHERE s.game_id=${gameId} AND s.player_id=${playerId} AND a.action_type=0`);
+        if (inserted.rowCount !== 1)
+          throw new Error('Missing merged score creation audit');
+      }
+      await tx.execute(
+        sql`SELECT set_config('otr.refetch','off',true),set_config('otr.first_comparison','off',true)`
+      );
+      if (comparing)
+        await tx
+          .update(legacyRefetches)
+          .set({
+            pending: {
+              games: [...pendingGames],
+              scores: [...pendingScores.values()],
+            },
+          })
+          .where(eq(legacyRefetches.matchId, matchId));
+    },
+  };
+}
+
+export type Refetch = Awaited<ReturnType<typeof prepareRefetch>>;

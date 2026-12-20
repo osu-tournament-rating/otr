@@ -1,3 +1,4 @@
+import { prepareRefetch, type Refetch } from './refetch';
 import { and, eq, not } from 'drizzle-orm';
 import type { API, Multiplayer } from 'osu-api-v2-js';
 
@@ -85,10 +86,6 @@ export class RoomFetchService {
     matchRow: MatchRow
   ): Promise<boolean> {
     const nowIso = new Date().toISOString();
-    const tournamentRuleset = coerceNumericEnumValue(
-      Ruleset,
-      matchRow.tournament?.ruleset
-    );
 
     await this.db
       .update(schema.matches)
@@ -164,15 +161,28 @@ export class RoomFetchService {
     const beatmapsToQueue = new Map<number, { beatmapDbId: number }>();
 
     const mergedInto = await this.db.transaction(async (tx) => {
+      const refetch = await prepareRefetch(
+        tx,
+        matchRow.id,
+        matchRow.tournamentId
+      );
+      const tournamentRuleset = coerceNumericEnumValue(
+        Ruleset,
+        refetch.ruleset
+      );
       // Another match holding these games means this room was merged into
       // it, so it takes its place in match_merges instead of taking the games.
       const holderMatchId = await findMatchHoldingGames(
         tx,
         matchRow.id,
-        (playlist_items ?? []).map((playlistItem) => playlistItem.id)
+        (playlist_items ?? [])
+          .map((playlistItem) => playlistItem.id)
+          .filter(refetch.canHold),
+        true
       );
 
       if (holderMatchId != null) {
+        await refetch.finish();
         await mergeMatchesInto(tx, holderMatchId, [
           {
             id: matchRow.id,
@@ -209,11 +219,28 @@ export class RoomFetchService {
         await getOrCreatePlayerId(tx, user.id, meta);
       }
 
-      const isMatchRejected =
-        matchRow.verificationStatus === VerificationStatus.Rejected;
+      const isMatchRejected = refetch.status === VerificationStatus.Rejected;
       const rejectedGameIds = new Set<number>();
 
       for (const playlistItem of playlist_items ?? []) {
+        const target = refetch.route(playlistItem.id);
+        if (target === null) continue;
+        if (target) {
+          await this.processRoomScores(
+            tx,
+            playlistItem.scores ?? [],
+            playlistItem,
+            target.id,
+            target.ruleset,
+            userMap,
+            refetch.status,
+            target.verification_status,
+            refetch.skipScore
+          );
+          if (target.verification_status === VerificationStatus.Rejected)
+            rejectedGameIds.add(target.id);
+          continue;
+        }
         const rawRuleset = coerceNumericEnumValue(
           Ruleset,
           playlistItem.ruleset_id,
@@ -325,7 +352,7 @@ export class RoomFetchService {
           let verificationStatus = VerificationStatus.None;
           let rejectionReason = 0;
 
-          if (matchRow.verificationStatus === VerificationStatus.Rejected) {
+          if (refetch.status === VerificationStatus.Rejected) {
             verificationStatus = VerificationStatus.Rejected;
             rejectionReason = GameRejectionReason.RejectedMatch;
           }
@@ -346,10 +373,9 @@ export class RoomFetchService {
 
           gameId = insertedGame.id;
           gameVerificationStatus = insertedGame.verificationStatus;
-
-          if (verificationStatus === VerificationStatus.Rejected) {
-            rejectedGameIds.add(gameId);
-          }
+        }
+        if (gameVerificationStatus === VerificationStatus.Rejected) {
+          rejectedGameIds.add(gameId);
         }
 
         await this.processRoomScores(
@@ -359,11 +385,13 @@ export class RoomFetchService {
           gameId,
           ruleset,
           userMap,
-          matchRow.verificationStatus,
-          gameVerificationStatus ?? VerificationStatus.None
+          refetch.status,
+          gameVerificationStatus ?? VerificationStatus.None,
+          refetch.skipScore
         );
       }
 
+      await refetch.finish();
       if (isMatchRejected) {
         await cascadeMatchRejection(tx, [matchRow.id], {
           updatedAt: nowIso,
@@ -410,7 +438,8 @@ export class RoomFetchService {
     ruleset: Ruleset,
     userMap: Map<number, { username?: string; country?: string }>,
     matchVerificationStatus: number,
-    gameVerificationStatus: number
+    gameVerificationStatus: number,
+    skipScore: Refetch['skipScore']
   ): Promise<void> {
     for (const score of scores) {
       const osuUserId = score.user_id;
@@ -422,6 +451,7 @@ export class RoomFetchService {
 
       const playerId = await getOrCreatePlayerId(tx, osuUserId, meta);
 
+      if (skipScore(playlistItem.id, gameId, playerId)) continue;
       const stats = score.statistics;
       const teamColor = playlistItem.details.teams?.[osuUserId];
       const team = convertTeam(teamColor);
@@ -434,7 +464,6 @@ export class RoomFetchService {
       const baseValues = {
         rawScore,
         adjustedScore: adjustedScore === rawScore ? null : adjustedScore,
-        placement: 0,
         accuracy: score.accuracy,
         pp: score.pp,
         maxCombo: score.max_combo,
@@ -478,27 +507,10 @@ export class RoomFetchService {
       });
 
       if (existing) {
-        let verificationStatus = existing.verificationStatus;
-        let rejectionReason = 0;
-
-        if (
-          matchVerificationStatus === VerificationStatus.Rejected ||
-          gameVerificationStatus === VerificationStatus.Rejected
-        ) {
-          verificationStatus = VerificationStatus.Rejected;
-          rejectionReason = ScoreRejectionReason.RejectedGame;
-        }
-
         await tx
           .update(schema.gameScores)
-          .set({
-            ...baseValues,
-            updated: new Date().toISOString(),
-            verificationStatus,
-            rejectionReason,
-          })
+          .set({ ...baseValues, updated: new Date().toISOString() })
           .where(eq(schema.gameScores.id, existing.id));
-
         continue;
       }
 
@@ -517,6 +529,7 @@ export class RoomFetchService {
         gameId,
         playerId,
         ...baseValues,
+        placement: 0,
         verificationStatus,
         rejectionReason,
       });
