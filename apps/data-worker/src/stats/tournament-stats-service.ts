@@ -1,5 +1,5 @@
 import { eq, inArray } from 'drizzle-orm';
-import { Ruleset, Team, VerificationStatus } from '@otr/core/osu';
+import { Ruleset, Team, TeamType, VerificationStatus } from '@otr/core/osu';
 
 import type { DatabaseClient } from '../db';
 import type { Logger } from '../logging/logger';
@@ -107,23 +107,29 @@ export class TournamentStatsService {
       where: eq(schema.tournaments.id, tournamentId),
       columns: {
         id: true,
+        lobbySize: true,
         verificationStatus: true,
       },
       with: {
         matches: {
+          // Keep reductions stable across rewrites of the same native data.
+          orderBy: [schema.matches.id],
           columns: {
             id: true,
             verificationStatus: true,
           },
           with: {
             games: {
+              orderBy: [schema.games.id],
               columns: {
                 id: true,
                 matchId: true,
+                teamType: true,
                 verificationStatus: true,
               },
               with: {
                 gameScores: {
+                  orderBy: [schema.gameScores.id],
                   columns: {
                     id: true,
                     gameId: true,
@@ -181,6 +187,7 @@ export class TournamentStatsService {
 
     return {
       id: tournamentRow.id,
+      lobbySize: tournamentRow.lobbySize,
       verificationStatus:
         tournamentRow.verificationStatus as VerificationStatus,
       matches:
@@ -190,6 +197,7 @@ export class TournamentStatsService {
           games:
             match.games?.map((game): StatsMatch['games'][number] => ({
               id: game.id,
+              teamType: game.teamType as TeamType,
               matchId: game.matchId,
               verificationStatus: game.verificationStatus as VerificationStatus,
               scores:

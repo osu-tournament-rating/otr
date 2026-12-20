@@ -35,6 +35,7 @@ import {
 import {
   PLAYER_PERFORMANCE_INFO,
   calculateHighlightStats,
+  duelParticipants,
   processMatchStatistics,
   type ProcessedPlayerStats,
 } from './MatchStatsUtils';
@@ -129,6 +130,7 @@ function VerifiedMatchStats({ match }: { match: MatchDetail }) {
   const list = useListState(MATCH_STATS_PARAMS, { shallow: true });
   const sort = list.state.sort;
   const hasRecordedResult = Boolean(match.winRecord);
+  const duel = duelParticipants(match);
   const ruleset = match.tournament?.ruleset;
 
   const players = useMemo(
@@ -172,7 +174,7 @@ function VerifiedMatchStats({ match }: { match: MatchDetail }) {
         </PanelBody>
       </Panel>
 
-      <MatchTeamScoresChart games={match.games} />
+      <MatchTeamScoresChart games={match.games} duel={duel} />
 
       <Panel data-testid="player-stats-table">
         <SectionHeader

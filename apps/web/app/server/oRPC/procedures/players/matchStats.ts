@@ -31,7 +31,7 @@ const matchLostSql = sql<boolean>`NOT ${schema.playerMatchStats.won} AND EXISTS 
   SELECT 1
   FROM match_rosters own
   JOIN match_rosters other
-    ON other.match_id = own.match_id AND other.team <> own.team
+    ON other.match_id = own.match_id AND other.id <> own.id
   WHERE own.match_id = ${schema.playerMatchStats.matchId}
     AND ${schema.playerMatchStats.playerId} = ANY(own.roster)
     AND other.score > own.score

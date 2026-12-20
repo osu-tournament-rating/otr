@@ -27,6 +27,7 @@ import {
   NARROW_MAX_TICKS,
   getNiceTicks,
 } from '@/lib/kit/charts/ticks';
+import { seriesColor } from '@/lib/kit/color/categorical';
 import { getTeamColor } from '@/lib/kit/color/teams';
 import { formatMods } from '@/lib/kit/format/mods';
 import { formatCount, formatCountOf } from '@/lib/kit/format/number';
@@ -35,9 +36,9 @@ import type { Game } from '@/lib/orpc/schema/match';
 export interface TeamScoreChartPoint {
   mapNumber: number;
   mapLabel: string;
-  redScore: number;
-  blueScore: number;
-  winner: 'red' | 'blue' | 'tie';
+  firstScore: number;
+  secondScore: number;
+  winner: 'first' | 'second' | 'tie';
   beatmapTitle: string;
   beatmapArtist: string;
   beatmapDifficulty: string;
@@ -46,16 +47,13 @@ export interface TeamScoreChartPoint {
 }
 
 const SERIES = [
-  { key: 'redScore', label: 'Red team', color: getTeamColor(Team.Red) },
-  { key: 'blueScore', label: 'Blue team', color: getTeamColor(Team.Blue) },
+  { key: 'firstScore', label: 'Red team', color: getTeamColor(Team.Red) },
+  { key: 'secondScore', label: 'Blue team', color: getTeamColor(Team.Blue) },
 ] as const;
 
-const SERIES_LABELS: Record<string, string> = Object.fromEntries(
-  SERIES.map((series) => [series.key, series.label])
-);
-
 export function buildTeamScoreChartData(
-  games: Game[] | undefined
+  games: Game[] | undefined,
+  playerIds?: readonly [number, number]
 ): TeamScoreChartPoint[] {
   if (!games?.length) return [];
 
@@ -67,30 +65,41 @@ export function buildTeamScoreChartData(
     const verifiedScores = game.scores.filter(
       (score) => score.verificationStatus === VerificationStatus.Verified
     );
-    const redScores = verifiedScores.filter((score) => score.team === Team.Red);
-    const blueScores = verifiedScores.filter(
-      (score) => score.team === Team.Blue
+    const firstScores = verifiedScores.filter((score) =>
+      playerIds ? score.playerId === playerIds[0] : score.team === Team.Red
+    );
+    const secondScores = verifiedScores.filter((score) =>
+      playerIds ? score.playerId === playerIds[1] : score.team === Team.Blue
     );
 
-    if (redScores.length === 0 && blueScores.length === 0) {
+    if (playerIds && (firstScores.length !== 1 || secondScores.length !== 1))
+      return [];
+    if (firstScores.length === 0 && secondScores.length === 0) {
       return [];
     }
 
-    const redScore = redScores.reduce((total, score) => total + score.score, 0);
-    const blueScore = blueScores.reduce(
+    const firstScore = firstScores.reduce(
       (total, score) => total + score.score,
       0
     );
-    const scoreDifference = redScore - blueScore;
+    const secondScore = secondScores.reduce(
+      (total, score) => total + score.score,
+      0
+    );
+    const scoreDifference = firstScore - secondScore;
 
     return [
       {
         mapNumber: gameIndex + 1,
         mapLabel: `${gameIndex + 1}`,
-        redScore,
-        blueScore,
+        firstScore,
+        secondScore,
         winner:
-          scoreDifference > 0 ? 'red' : scoreDifference < 0 ? 'blue' : 'tie',
+          scoreDifference > 0
+            ? 'first'
+            : scoreDifference < 0
+              ? 'second'
+              : 'tie',
         beatmapTitle: game.beatmap
           ? (getBeatmapTitle(game.beatmap) ?? 'Unknown title')
           : 'Unknown title',
@@ -106,9 +115,12 @@ export function buildTeamScoreChartData(
 }
 
 /** The result of one game, as the tooltip's footer and the chart's summary say it. */
-function describeResult(point: TeamScoreChartPoint): string {
+function describeResult(
+  point: TeamScoreChartPoint,
+  labels: readonly string[]
+): string {
   if (point.winner === 'tie') return 'Game tied';
-  const team = point.winner === 'red' ? 'Red' : 'Blue';
+  const team = point.winner === 'first' ? labels[0] : labels[1];
   return `${team} wins by ${formatCount(Math.abs(point.scoreDifference))}`;
 }
 
@@ -133,16 +145,34 @@ const pointOf = (payload: readonly { payload?: unknown }[]) =>
   payload[0]?.payload as TeamScoreChartPoint | undefined;
 
 /**
- * Each team's verified total per game, as two lines in the team colours,
+ * Verified totals by participant for duels or by color for team matches,
  * with the beatmap and result of a game on hover.
  */
 export default function MatchTeamScoresChart({
   games,
+  duel,
 }: {
+  duel?: readonly [{ id: number; name: string }, { id: number; name: string }];
   games: Game[] | undefined;
 }) {
   const isNarrow = useIsNarrowChart();
-  const chartData = useMemo(() => buildTeamScoreChartData(games), [games]);
+  const chartData = useMemo(
+    () =>
+      buildTeamScoreChartData(
+        games,
+        duel ? [duel[0].id, duel[1].id] : undefined
+      ),
+    [games, duel]
+  );
+  const series = duel
+    ? SERIES.map((item, index) => ({
+        ...item,
+        label: duel[index]!.name,
+        color: seriesColor(index),
+      }))
+    : SERIES;
+  const labels = duel ? duel.map((player) => player.name) : ['Red', 'Blue'];
+  const title = duel ? 'Player score progression' : 'Team score progression';
 
   const xTicks = useMemo(() => {
     const numbers = chartData.map((point) => point.mapNumber);
@@ -154,8 +184,8 @@ export default function MatchTeamScoresChart({
   }, [chartData, isNarrow]);
   const yTicks = useMemo(() => {
     const scores = chartData.flatMap((point) => [
-      point.redScore,
-      point.blueScore,
+      point.firstScore,
+      point.secondScore,
     ]);
     return getNiceTicks(Math.min(...scores), Math.max(...scores), {
       integer: true,
@@ -177,13 +207,13 @@ export default function MatchTeamScoresChart({
     <Panel data-testid="team-scores-chart">
       <SectionHeader
         icon={ChartLine}
-        title="Team score progression"
+        title={title}
         meta={formatCountOf(chartData.length, 'verified game')}
       />
       <PanelBody className="flex flex-col gap-3">
         <ChartLegend
           marker="line"
-          items={SERIES.map((series) => ({
+          items={series.map((series) => ({
             key: series.key,
             label: series.label,
             color: series.color,
@@ -193,7 +223,7 @@ export default function MatchTeamScoresChart({
           config={{}}
           className="aspect-auto h-60 w-full sm:h-72"
           role="img"
-          aria-label={`Line chart of verified team scores. Red won ${count('red')}, Blue won ${count('blue')}, and ${formatCountOf(ties, 'game')} ${ties === 1 ? 'was' : 'were'} tied.`}
+          aria-label={`${title}. ${labels[0]} won ${count('first')}, ${labels[1]} won ${count('second')}, and ${formatCountOf(ties, 'game')} ${ties === 1 ? 'was' : 'were'} tied.`}
         >
           <LineChart data={chartData} margin={CHART_MARGIN}>
             <CartesianGrid {...chartGridProps} />
@@ -214,19 +244,21 @@ export default function MatchTeamScoresChart({
                 <ChartTooltipContent
                   marker="line"
                   valueFormatter={formatCountTick}
-                  nameFormatter={(key) => SERIES_LABELS[key] ?? key}
+                  nameFormatter={(key) =>
+                    series.find((s) => s.key === key)?.label ?? key
+                  }
                   labelFormatter={(_, payload) => {
                     const point = pointOf(payload);
                     return point ? <TooltipTitle point={point} /> : null;
                   }}
                   footer={(payload) => {
                     const point = pointOf(payload);
-                    return point ? describeResult(point) : null;
+                    return point ? describeResult(point, labels) : null;
                   }}
                 />
               }
             />
-            {SERIES.map((series) => (
+            {series.map((series) => (
               <Line
                 key={series.key}
                 type="monotone"

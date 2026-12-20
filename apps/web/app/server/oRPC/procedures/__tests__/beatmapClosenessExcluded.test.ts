@@ -63,6 +63,12 @@ const tournamentSeeds: TournamentSeed[] = [
         teams: [Team.Red, Team.Blue],
       },
       {
+        label: 'rejected native duel',
+        teamType: TeamType.HeadToHead,
+        status: VerificationStatus.Rejected,
+        teams: [Team.NoTeam, Team.NoTeam],
+      },
+      {
         label: 'rejected game',
         teamType: TeamType.TeamVs,
         status: VerificationStatus.Rejected,
@@ -139,7 +145,7 @@ describe.skipIf(!testDatabaseUrl)(
             forumUrl: `https://osu.ppy.sh/community/forums/topics/1066${index}`,
             rankRangeLowerBound: 1,
             ruleset: Ruleset.Osu,
-            lobbySize: 4,
+            lobbySize: index === 1 ? 1 : 4,
             verificationStatus: seed.status,
           })
           .returning({ id: schema.tournaments.id });
@@ -199,15 +205,15 @@ describe.skipIf(!testDatabaseUrl)(
       await pool.end();
     });
 
-    it('counts Team Vs games with two teams of scores that are not verified at every level', async () => {
+    it('counts excluded two-sided games including a neutral head-to-head duel', async () => {
       const stats = await call(
         getBeatmapStats,
         { id: beatmapId, keyType: 'otr' },
         { context: { db, headers: new Headers() } }
       );
 
-      // 'two teams of two' and 'rejected game'
-      expect(stats.closeness.excludedUnverifiedGameCount).toBe(2);
+      // Two teams of two plus one rejected game of each mode.
+      expect(stats.closeness.excludedUnverifiedGameCount).toBe(3);
     });
   }
 );

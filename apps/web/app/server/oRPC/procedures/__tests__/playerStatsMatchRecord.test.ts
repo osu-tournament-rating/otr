@@ -68,8 +68,18 @@ describe.skipIf(!testDatabaseUrl)('getPlayerStats match record', () => {
     for (const [index, [own, theirs]] of results.entries()) {
       const matchId = matches[index]!.id;
       await db.insert(schema.matchRosters).values([
-        { matchId, team: Team.Red, roster: [player!.id], score: own! },
-        { matchId, team: Team.Blue, roster: [opponent!.id], score: theirs! },
+        {
+          matchId,
+          team: index === 1 ? Team.NoTeam : Team.Red,
+          roster: [player!.id],
+          score: own!,
+        },
+        {
+          matchId,
+          team: index === 1 ? Team.NoTeam : Team.Blue,
+          roster: [opponent!.id],
+          score: theirs!,
+        },
       ]);
       await db.insert(schema.playerMatchStats).values({
         playerId: player!.id,
@@ -131,7 +141,7 @@ describe.skipIf(!testDatabaseUrl)('getPlayerStats match record', () => {
     await pool.end();
   });
 
-  it('counts a drawn match as neither a win nor a loss', async () => {
+  it('counts a neutral 1v1 loss and excludes a draw from both wins and losses', async () => {
     const stats = await call(
       getPlayerStats,
       { id: playerId, keyType: 'otr', ruleset: Ruleset.Osu },

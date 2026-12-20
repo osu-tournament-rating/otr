@@ -569,7 +569,62 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
     });
   });
 
-  it('converts a head-to-head match added to a verified 1v1 tournament, and only that match', async () => {
+  const mixedRow = (): TournamentRow => ({
+    ...reviewedTournament(),
+    lobbySize: 1,
+    matches: [
+      matchRow({
+        id: 2,
+        games: [201, 202, 203, 204].map((id) =>
+          gameRow({
+            id,
+            matchId: 2,
+            teamType: id === 201 ? TeamType.HeadToHead : TeamType.TeamVs,
+            gameScores: [1, 2].map((playerId) =>
+              scoreRow({
+                id: id * 10 + playerId,
+                playerId,
+                gameId: id,
+                team: id === 201 ? Team.NoTeam : Team.Blue,
+              })
+            ),
+          })
+        ),
+      }),
+    ],
+  });
+  it('excludes the zero-score referee before resolving two opponents in a mixed match', async () => {
+    const row = mixedRow();
+    row.matches[0]!.games[0]!.gameScores.push(
+      scoreRow({
+        id: 2013,
+        playerId: 3,
+        gameId: 201,
+        team: Team.NoTeam,
+        score: 0,
+      })
+    );
+    expect(await runChecks(row, false)).toMatchObject({
+      'matches:2': [PreVerified, 0],
+      'games:201': [PreVerified, 0],
+      'games:202': [PreVerified, 0],
+      'game_scores:2013': [PreRejected, ScoreRejectionReason.ScoreBelowMinimum],
+    });
+  });
+
+  it('holds an unresolved head-to-head pairing even with three valid TeamVs games', async () => {
+    const row = mixedRow();
+    const games = row.matches[0]!.games;
+    games[0]!.gameScores[0]!.playerId = 3;
+    for (const game of games.slice(1)) game.gameScores[0]!.team = Team.Red;
+    expect(await runChecks(row, false)).toMatchObject({
+      'games:201': [PreRejected, GameRejectionReason.FailedTeamVsConversion],
+      'games:202': [PreVerified, 0],
+      'matches:2': [PreRejected, MatchRejectionReason.FailedTeamVsConversion],
+    });
+  });
+
+  it('checks a new head-to-head match without rewriting any native team fields', async () => {
     const headToHeadMatch = (matchId: number, status: VerificationStatus) =>
       matchRow({
         id: matchId,
@@ -626,13 +681,15 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
       verificationStatus: PreVerified,
     });
     for (const gameId of [201, 202, 203, 204]) {
+      expect(written(`games:${gameId}`)).not.toHaveProperty('teamType');
       expect(written(`games:${gameId}`)).toMatchObject({
-        teamType: TeamType.TeamVs,
         verificationStatus: PreVerified,
       });
     }
-    expect(written('game_scores:2011')).toMatchObject({ team: Team.Red });
-    expect(written('game_scores:2012')).toMatchObject({ team: Team.Blue });
+    for (const key of ['game_scores:2011', 'game_scores:2012']) {
+      expect(written(key)).toMatchObject({ verificationStatus: PreVerified });
+      expect(written(key)).not.toHaveProperty('team');
+    }
 
     const verifiedMatchRows = [
       'matches:1',

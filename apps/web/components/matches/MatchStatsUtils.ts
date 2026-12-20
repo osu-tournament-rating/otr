@@ -294,3 +294,26 @@ export function formatMatchCost(matchCost: number): string {
 export function formatAverage(value: number): string {
   return formatNumber(value, { decimals: 1 });
 }
+
+/** The worker stores two singleton neutral rosters when colors cannot
+ * identify the opponents across the entire match. */
+export function duelParticipants(
+  match: Pick<MatchDetail, 'rosters' | 'players'>
+) {
+  if (
+    match.rosters.length !== 2 ||
+    !match.rosters.every((r) => r.team === Team.NoTeam && r.roster.length === 1)
+  )
+    return;
+  const participants = match.rosters
+    .map((r) => {
+      const id = r.roster[0]!;
+      return {
+        id,
+        name:
+          match.players.find((p) => p.id === id)?.username ?? `Player #${id}`,
+      };
+    })
+    .sort((a, b) => a.id - b.id);
+  return [participants[0]!, participants[1]!] as const;
+}

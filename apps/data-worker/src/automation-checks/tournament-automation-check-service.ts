@@ -313,17 +313,6 @@ export class TournamentAutomationCheckService {
     const asRead = structuredClone(tournament);
     const beforeStatus = tournament.verificationStatus;
 
-    // In a verified tournament only the matches nobody decided are converted,
-    // such as one added since, so verified games keep their team type.
-    for (const match of tournament.matches) {
-      if (
-        tournament.verificationStatus !== VerificationStatus.Verified ||
-        !isLockedVerificationStatus(match.verificationStatus)
-      ) {
-        this.matchChecks.performHeadToHeadConversion(match, tournament);
-      }
-    }
-
     if (tournament.verificationStatus === VerificationStatus.Rejected) {
       // The admin who rejected the tournament rejects the matches it reaches.
       // An override resets them below, so it credits no one.
@@ -389,6 +378,7 @@ export class TournamentAutomationCheckService {
         const gameRejection = this.gameChecks.process(game, tournament);
         applyGameAutomationResult(game, gameRejection);
       }
+      this.matchChecks.checkDuel(match, tournament);
     }
 
     for (const match of tournament.matches) {
@@ -532,16 +522,11 @@ const MATCH_COLUMNS = [
   'verifiedByUserId',
 ] as const;
 const GAME_COLUMNS = [
-  'teamType',
   'verificationStatus',
   'rejectionReason',
   'warningFlags',
 ] as const;
-const SCORE_COLUMNS = [
-  'team',
-  'verificationStatus',
-  'rejectionReason',
-] as const;
+const SCORE_COLUMNS = ['verificationStatus', 'rejectionReason'] as const;
 
 const changedColumns = <T, K extends keyof T>(
   before: T | undefined,

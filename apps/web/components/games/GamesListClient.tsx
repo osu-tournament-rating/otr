@@ -7,6 +7,7 @@ import type { Game, MatchPlayer } from '@/lib/orpc/schema/match';
 
 interface GamesListClientProps {
   games: Game[];
+  duel: boolean;
   players: MatchPlayer[];
   /** The players' country names by code, from `getCountryNames` on the server. */
   countryNames: Record<string, string>;
@@ -14,6 +15,7 @@ interface GamesListClientProps {
 
 export default function GamesListClient({
   games,
+  duel,
   players,
   countryNames,
 }: GamesListClientProps) {
@@ -67,6 +69,7 @@ export default function GamesListClient({
         <GameCard
           key={game.id}
           game={game}
+          duel={duel}
           number={index + 1}
           players={players.filter((player) =>
             game.scores.map((s) => s.playerId).includes(player.id)

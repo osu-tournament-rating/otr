@@ -10,6 +10,7 @@ import { Panel, PanelBody } from '@/components/kit/layout/Panel';
 import { SectionHeader } from '@/components/kit/layout/SectionHeader';
 import { NotInRatings } from '@/components/kit/status/NotInRatings';
 import MatchHero from '@/components/matches/MatchHero';
+import { duelParticipants } from '@/components/matches/MatchStatsUtils';
 import MatchStatsView from '@/components/matches/MatchStatsView';
 import MergedMatchStatus from '@/components/matches/MergedMatchStatus';
 import { getMatchDisplayName } from '@/components/matches/matchName';
@@ -95,6 +96,7 @@ export default async function Page({ params, searchParams }: PageProps) {
               <Suspense fallback={<GameFramesSkeleton />}>
                 <GamesListClient
                   games={games}
+                  duel={Boolean(duelParticipants(match))}
                   players={players}
                   countryNames={countryNames}
                 />

@@ -185,6 +185,27 @@ describe('match statistics processing', () => {
 });
 
 describe('team score chart data', () => {
+  it('plots neutral opponents by identity across TeamVs color swaps', () => {
+    const point = (playerId: number, team: Team, score: number) => ({
+      playerId,
+      team,
+      score,
+      verificationStatus: VerificationStatus.Verified,
+    });
+    const games = [
+      [point(10, Team.NoTeam, 4000), point(20, Team.NoTeam, 6000)],
+      [point(20, Team.Blue, 5000), point(10, Team.Red, 8000)],
+      [point(10, Team.Blue, 7000), point(20, Team.Red, 2000)],
+      [point(20, Team.Blue, 9000), point(10, Team.Blue, 9000)],
+    ].map((scores) => ({
+      verificationStatus: VerificationStatus.Verified,
+      scores,
+    })) as unknown as Game[];
+    const points = buildTeamScoreChartData(games, [10, 20]);
+    expect(points.map((p) => p.scoreDifference)).toEqual([
+      -2000, 3000, 5000, 0,
+    ]);
+  });
   it('uses only verified games and scores while preserving game numbering', () => {
     const games = [
       {
@@ -231,9 +252,9 @@ describe('team score chart data', () => {
       {
         mapNumber: 2,
         mapLabel: '2',
-        redScore: 400_000,
-        blueScore: 350_000,
-        winner: 'red',
+        firstScore: 400_000,
+        secondScore: 350_000,
+        winner: 'first',
         beatmapTitle: 'Unknown title',
         beatmapArtist: 'Unknown artist',
         beatmapDifficulty: 'Unknown difficulty',

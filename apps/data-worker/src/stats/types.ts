@@ -1,6 +1,12 @@
-import type { Ruleset, Team, VerificationStatus } from '@otr/core/osu';
+import type {
+  Ruleset,
+  Team,
+  TeamType,
+  VerificationStatus,
+} from '@otr/core/osu';
 
 export interface StatsTournament {
+  lobbySize: number;
   id: number;
   verificationStatus: VerificationStatus;
   matches: StatsMatch[];
@@ -14,6 +20,7 @@ export interface StatsMatch {
 }
 
 export interface StatsGame {
+  teamType: TeamType;
   id: number;
   matchId: number;
   verificationStatus: VerificationStatus;

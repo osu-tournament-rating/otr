@@ -1,4 +1,4 @@
-import { and, eq, not, sql } from 'drizzle-orm';
+import { and, eq, not, or, sql } from 'drizzle-orm';
 
 import * as schema from '@otr/core/db/schema';
 import { Ruleset, TeamType } from '@otr/core/osu';
@@ -16,7 +16,12 @@ export async function getBeatmapCloseness(
   db: DatabaseClient,
   { beatmapId, verifiedGameFilter }: BeatmapFilters
 ): Promise<BeatmapClosenessSummary> {
-  // Team Vs games the closeness summary skips, held out only by verification.
+  const duel = and(
+    eq(schema.games.teamType, TeamType.HeadToHead),
+    eq(schema.tournaments.lobbySize, 1)
+  );
+  const supported = or(eq(schema.games.teamType, TeamType.TeamVs), duel);
+  // Games the closeness summary skips, held out only by verification.
   // Rosters exist only for fully verified games, so teams are counted from scores
   const excludedClosenessGames = joinScoreParents(
     db.select({ gameId: schema.games.id }).from(schema.gameScores).$dynamic()
@@ -24,12 +29,14 @@ export async function getBeatmapCloseness(
     .where(
       and(
         eq(schema.games.beatmapId, beatmapId),
-        eq(schema.games.teamType, TeamType.TeamVs),
+        supported,
         not(fullyVerifiedGame)
       )
     )
-    .groupBy(schema.games.id)
-    .having(sql`COUNT(DISTINCT ${schema.gameScores.team}) = 2`)
+    .groupBy(schema.games.id, schema.tournaments.lobbySize)
+    .having(
+      sql`CASE WHEN ${duel} THEN COUNT(DISTINCT ${schema.gameScores.playerId}) = 2 ELSE COUNT(DISTINCT ${schema.gameScores.team}) = 2 END`
+    )
     .as('excluded_closeness_games');
 
   const [closenessGameRows, excludedClosenessGameRows] = await Promise.all([
@@ -48,9 +55,7 @@ export async function getBeatmapCloseness(
         schema.tournaments,
         eq(schema.tournaments.id, schema.matches.tournamentId)
       )
-      .where(
-        and(verifiedGameFilter, eq(schema.games.teamType, TeamType.TeamVs))
-      )
+      .where(and(verifiedGameFilter, supported))
       .groupBy(schema.games.id, schema.games.ruleset)
       .having(
         sql`COUNT(*) = 2
