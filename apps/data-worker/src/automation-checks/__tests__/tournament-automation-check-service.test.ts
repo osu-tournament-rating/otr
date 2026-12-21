@@ -607,7 +607,10 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
     const row = mixedRow();
     for (const g of row.matches[0]!.games) {
       g.teamType = TeamType.TeamVs;
-      if (g.id === 201) g.gameScores[0]!.playerId = 3;
+      if (g.id === 201) {
+        g.gameScores[0]!.playerId = 3;
+        g.gameScores[1]!.playerId = 4;
+      }
       g.gameScores[0]!.team = g.id === 201 ? Team.Blue : Team.Red;
       g.gameScores[1]!.team = Team.Blue;
     }
@@ -651,10 +654,87 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
     });
   });
 
+  for (const mode of [TeamType.TeamVs, TeamType.HeadToHead])
+    it(
+      'keeps a different pending pair out of a verified duel in mode ' + mode,
+      async () => {
+        const row = mixedRow(),
+          m = row.matches[0]!;
+        m.verificationStatus = Verified;
+        m.games = m.games.slice(0, 2);
+        const [locked, pending] = m.games;
+        locked!.verificationStatus = Verified;
+        for (const score of locked!.gameScores)
+          score.verificationStatus = Verified;
+        pending!.teamType = mode;
+        for (const score of pending!.gameScores) {
+          score.playerId += 2;
+          score.team = mode === TeamType.TeamVs ? Team.Blue : Team.NoTeam;
+        }
+        const state = await runChecks(row, false);
+        expect(state['matches:2']).toEqual([Verified, 0]);
+        expect(state['games:201']).toEqual([Verified, 0]);
+        expect(state['games:202']![0]).toBe(PreRejected);
+        expect(
+          Number(state['games:202']![1]) &
+            GameRejectionReason.FailedTeamVsConversion
+        ).toBeTruthy();
+      }
+    );
+  it('uses shared opponents to accept a rotation and keeps locked games intact', async () => {
+    const row = mixedRow(),
+      m = row.matches[0]!;
+    m.games[0]!.gameScores[0]!.playerId = 3;
+    m.games[0]!.verificationStatus = Verified;
+    for (const g of m.games.slice(1)) g.gameScores[0]!.team = Team.Red;
+    expect(await runChecks(row, false)).toMatchObject({
+      'games:201': [Verified, 0],
+      'games:202': [PreVerified, 0],
+      'matches:2': [PreVerified, 0],
+    });
+  });
+  it('resolves a disconnected lobby from other eligible matches, unless the limit rules it out', async () => {
+    const row = mixedRow(),
+      m = row.matches[0]!;
+    m.games[0]!.gameScores[0]!.playerId = 3;
+    m.games[0]!.gameScores[1]!.playerId = 4;
+    for (const g of m.games.slice(1)) g.gameScores[0]!.team = Team.Red;
+    const other = matchRow({
+      id: 5,
+      games: [501, 502, 503].map((id) =>
+        gameRow({
+          id,
+          matchId: 5,
+          teamType: TeamType.HeadToHead,
+          gameScores: [1, 3].map((playerId) =>
+            scoreRow({
+              playerId,
+              id: id * 10 + playerId,
+              gameId: id,
+              team: Team.NoTeam,
+            })
+          ),
+        })
+      ),
+    });
+    row.matches.push(other);
+    expect(await runChecks(row, false)).toMatchObject({
+      'games:201': [PreVerified, 0],
+      'matches:2': [PreVerified, 0],
+    });
+    row.maxRosterSize = 1;
+    const limited = await runChecks(row, false);
+    expect(limited['matches:2']![0]).toBe(PreRejected);
+    expect(
+      Number(limited['matches:2']![1]) &
+        MatchRejectionReason.FailedTeamVsConversion
+    ).toBeTruthy();
+  });
   it('holds an unresolved head-to-head pairing even with three valid TeamVs games', async () => {
     const row = mixedRow();
     const games = row.matches[0]!.games;
     games[0]!.gameScores[0]!.playerId = 3;
+    games[0]!.gameScores[1]!.playerId = 4;
     for (const game of games.slice(1)) game.gameScores[0]!.team = Team.Red;
     expect(await runChecks(row, false)).toMatchObject({
       'games:201': [PreRejected, GameRejectionReason.FailedTeamVsConversion],
@@ -668,6 +748,7 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
     const [first, ...rest] = row.matches[0]!.games;
     first!.verificationStatus = Verified;
     first!.gameScores[0]!.playerId = 3;
+    first!.gameScores[1]!.playerId = 4;
     for (const g of rest) g.gameScores[0]!.team = Team.Red;
     expect(await runChecks(row, false)).toMatchObject({
       'games:201': [Verified, 0],

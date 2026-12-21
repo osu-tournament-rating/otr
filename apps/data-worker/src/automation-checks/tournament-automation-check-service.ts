@@ -1,3 +1,5 @@
+import { inferTournament } from '@otr/core/osu/inference';
+import { rosterGames } from '@otr/core/osu/roster';
 import { eq } from 'drizzle-orm';
 
 import { withAuditUserId } from '@otr/core/db';
@@ -127,6 +129,7 @@ export type TournamentRow = {
   abbreviation: string;
   ruleset: number;
   lobbySize: number;
+  maxRosterSize?: number | null;
   verificationStatus: number;
   rejectionReason: number;
   verifiedByUserId?: number | null;
@@ -212,6 +215,7 @@ export class TournamentAutomationCheckService {
         abbreviation: true,
         ruleset: true,
         lobbySize: true,
+        maxRosterSize: true,
         verificationStatus: true,
         rejectionReason: true,
         verifiedByUserId: true,
@@ -380,9 +384,48 @@ export class TournamentAutomationCheckService {
         const gameRejection = this.gameChecks.process(game, tournament);
         applyGameAutomationResult(game, gameRejection);
       }
-      this.matchChecks.checkDuel(match, tournament);
     }
 
+    // Every lobby must finish score and game checks before it can supply
+    // evidence for a different match. Never use rejected players or games.
+    const series =
+      tournament.lobbySize === 1
+        ? tournament.matches
+            .filter((m) => m.verificationStatus !== VerificationStatus.Rejected)
+            .map((m) => ({
+              id: m.id,
+              decision: m.rosterResolution,
+              games: rosterGames(
+                m.games,
+                m.verificationStatus === VerificationStatus.Verified
+              ),
+            }))
+        : [];
+    const rosters = series.length
+      ? inferTournament(series, tournament.maxRosterSize).matches
+      : null;
+    for (const match of tournament.matches) {
+      if (!rosters || match.verificationStatus === VerificationStatus.Rejected)
+        continue;
+      let solution = rosters.get(match.id);
+      // A new game in an already verified match must fit the full lineup.
+      // Keep it out of the evidence used to resolve other matches.
+      if (
+        match.verificationStatus === VerificationStatus.Verified &&
+        match.games.some(
+          (g) => !isLockedVerificationStatus(g.verificationStatus)
+        )
+      ) {
+        const pending = series.map((m) =>
+          m.id === match.id ? { ...m, games: rosterGames(match.games) } : m
+        );
+        solution = inferTournament(
+          pending,
+          tournament.maxRosterSize
+        ).matches.get(match.id);
+      }
+      this.matchChecks.checkDuel(match, tournament, solution);
+    }
     for (const match of tournament.matches) {
       if (
         !overrideVerifiedState &&
@@ -391,7 +434,11 @@ export class TournamentAutomationCheckService {
         continue;
       }
 
-      const matchRejection = this.matchChecks.process(match, tournament);
+      const matchRejection = this.matchChecks.process(
+        match,
+        tournament,
+        rosters?.get(match.id)
+      );
       applyMatchAutomationResult(match, matchRejection);
     }
 
@@ -614,6 +661,7 @@ const mapTournament = (row: TournamentRow): AutomationTournament => ({
   abbreviation: row.abbreviation,
   ruleset: row.ruleset as Ruleset,
   lobbySize: row.lobbySize,
+  maxRosterSize: row.maxRosterSize,
   verificationStatus: row.verificationStatus as VerificationStatus,
   rejectionReason: row.rejectionReason as TournamentRejectionReason,
   verifiedByUserId: row.verifiedByUserId ?? null,

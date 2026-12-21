@@ -96,7 +96,9 @@ export async function readMatches(
     `
     SELECT m.id, m.osu_id::float8 AS "osuId",m.is_lazer AS "isLazer",m.tournament_id AS "tournamentId",
       m.roster_resolution AS decision,m.verification_status AS status,t.verification_status AS "tournamentStatus",
-      t.lobby_size AS "lobbySize",q.reason AS issue,
+      -- Automatic queue entries can be reconciled by a stats run. Only
+      -- a new explicit hold should stop compensation of unchanged rows.
+      t.lobby_size AS "lobbySize",CASE WHEN q.reason IN ('statistics','restoration') THEN NULL ELSE q.reason END AS issue,
       ${hash('jsonb_build_array(m,m.xmin::text,t,t.xmin::text,r.pending,r.match_id)')} AS version
     FROM matches m JOIN tournaments t ON m.tournament_id=t.id LEFT JOIN match_roster_issues q ON q.match_id=m.id
     LEFT JOIN legacy_refetches r ON r.match_id=m.id WHERE m.id=ANY($1::int[]) ORDER BY m.id`,

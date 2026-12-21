@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import TournamentRosters from './TournamentRosters';
 import { Users } from 'lucide-react';
 import { useState } from 'react';
 import { RosterDialog } from '@/components/matches/RosterDialog';
@@ -47,80 +48,81 @@ export default function RosterQueue() {
     Math.max(1, Math.ceil(rows.length / pageSize))
   );
   return (
-    <Panel>
-      <SectionHeader
-        title={
-          tournamentId && rows.length
-            ? rows[0]!.tournamentName
-            : 'Unresolved matches'
-        }
-        actions={
-          tournamentId ? (
-            <Button variant="outline" size="sm" asChild>
-              <Link href="/admin/rosters">All tournaments</Link>
-            </Button>
-          ) : undefined
-        }
-        icon={Users}
-        meta={data ? formatCountOf(rows.length, 'match', 'matches') : undefined}
-      />
-      {error ? (
-        <SectionError
-          title="Roster issues could not load"
-          onRetry={() => void mutate()}
-          retrying={isValidating}
+    <>
+      {tournamentId && <TournamentRosters tournamentId={tournamentId} />}
+      <Panel>
+        <SectionHeader
+          title="Unresolved matches"
+          actions={
+            tournamentId ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/admin/rosters">All tournaments</Link>
+              </Button>
+            ) : undefined
+          }
+          icon={Users}
+          meta={
+            data ? formatCountOf(rows.length, 'match', 'matches') : undefined
+          }
         />
-      ) : !data ? (
-        <RowListSkeleton rows={5} />
-      ) : !rows.length ? (
-        <EmptyState title="No unresolved matches" icon={Users} />
-      ) : (
-        <>
-          <RowList>
-            {rows.slice((page - 1) * pageSize, page * pageSize).map((row) => (
-              <RowListItem key={row.matchId}>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0 flex-1 basis-52">
-                    <EntityLink href={`/matches/${row.matchId}`} wrap>
-                      {row.name || `Match #${row.matchId}`}
-                    </EntityLink>
-                    <div className="mt-1 text-sm text-muted-foreground">
-                      <EntityLink
-                        href={`/tournaments/${row.tournamentId}?tab=matches`}
-                        wrap
-                        variant="inline"
-                      >
-                        {row.tournamentName}
+        {error ? (
+          <SectionError
+            title="Roster issues could not load"
+            onRetry={() => void mutate()}
+            retrying={isValidating}
+          />
+        ) : !data ? (
+          <RowListSkeleton rows={5} />
+        ) : !rows.length ? (
+          <EmptyState title="No unresolved matches" icon={Users} />
+        ) : (
+          <>
+            <RowList>
+              {rows.slice((page - 1) * pageSize, page * pageSize).map((row) => (
+                <RowListItem key={row.matchId}>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1 basis-52">
+                      <EntityLink href={`/matches/${row.matchId}`} wrap>
+                        {row.name || `Match #${row.matchId}`}
                       </EntityLink>
+                      <div className="mt-1 text-sm text-muted-foreground">
+                        <EntityLink
+                          href={`/tournaments/${row.tournamentId}?tab=matches`}
+                          wrap
+                          variant="inline"
+                        >
+                          {row.tournamentName}
+                        </EntityLink>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <VerificationStatusBadge status={row.status} />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setOpen(row.matchId)}
+                        aria-label={`Resolve rosters for ${row.name || row.matchId}`}
+                      >
+                        Resolve rosters
+                      </Button>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <VerificationStatusBadge status={row.status} />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setOpen(row.matchId)}
-                      aria-label={`Resolve rosters for ${row.name || row.matchId}`}
-                    >
-                      Resolve rosters
-                    </Button>
-                  </div>
-                </div>
-              </RowListItem>
-            ))}
-          </RowList>
-          <PaginationFooter
-            page={page}
-            pageSize={pageSize}
-            totalCount={rows.length}
-            getPageHref={(p) => list.hrefFor({ page: p })}
-            label="Roster issue pages"
-          />
-        </>
-      )}
-      {open !== null && (
-        <RosterDialog matchId={open} onClose={() => setOpen(null)} />
-      )}
-    </Panel>
+                </RowListItem>
+              ))}
+            </RowList>
+            <PaginationFooter
+              page={page}
+              pageSize={pageSize}
+              totalCount={rows.length}
+              getPageHref={(p) => list.hrefFor({ page: p })}
+              label="Roster issue pages"
+            />
+          </>
+        )}
+        {open !== null && (
+          <RosterDialog matchId={open} onClose={() => setOpen(null)} />
+        )}
+      </Panel>
+    </>
   );
 }

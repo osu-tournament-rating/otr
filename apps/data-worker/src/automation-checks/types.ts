@@ -20,6 +20,7 @@ export interface AutomationTournament {
   abbreviation: string;
   ruleset: Ruleset;
   lobbySize: number;
+  maxRosterSize?: number | null;
   verificationStatus: VerificationStatus;
   rejectionReason: TournamentRejectionReason;
   /** The admin who verified or rejected the tournament. */

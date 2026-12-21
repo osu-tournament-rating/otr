@@ -8,6 +8,7 @@ import type {
 
 export interface StatsTournament {
   lobbySize: number;
+  maxRosterSize?: number | null;
   id: number;
   verificationStatus: VerificationStatus;
   matches: StatsMatch[];

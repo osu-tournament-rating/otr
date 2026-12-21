@@ -1897,6 +1897,8 @@ export const tournaments = pgTable(
     rankRangeLowerBound: integer('rank_range_lower_bound').notNull(),
     ruleset: integer().notNull(),
     lobbySize: integer('lobby_size').notNull(),
+    // A roster can rotate even though only one player per side plays a map.
+    maxRosterSize: integer('max_roster_size'),
     verificationStatus: integer('verification_status').default(0).notNull(),
     rejectionReason: integer('rejection_reason').default(0).notNull(),
     isLazer: boolean('is_lazer').default(false).notNull(),

@@ -1,6 +1,6 @@
 # Validate a historical 1v1 rollout
 
-Use this checklist with the [restoration command](native-mode-restoration.md). Run from the repository root with migrations through 0053. A deployment creates an empty publication receipt table. It does not change game modes or enqueue statistics.
+Use this checklist with the [restoration command](native-mode-restoration.md). Run from the repository root with migrations through 0054. A deployment creates an empty publication receipt table. It does not change game modes or enqueue statistics.
 
 ## Before the first write
 
@@ -38,7 +38,7 @@ The gate validates each changed object's current version, its field audit and th
 bun "$gate" publish "$before" --plan "$plan" --confirm "$hash" --approve "$approval"
 ```
 
-Publication repeats verification. A single transaction writes a receipt and requests statistics once per verified, rated 1v1 tournament in the plan. This includes lobbies where players switched TeamVs colors or matches were merged. A verified match with an unresolved roster defers that tournament. Admins can resolve it in the [roster queue](https://otr.stagec.net/admin/rosters). Saving the decision requests its statistics separately. No verification decisions change.
+Publication repeats verification. A single transaction writes a receipt and requests statistics once per verified, rated 1v1 tournament in the plan. This includes lobbies where players switched TeamVs colors or matches were merged. The release check evaluates opponent relationships before scheduling statistics. A verified match with an unresolved roster defers that tournament. Scheduled rating jobs preserve its last complete statistics while the issue is open. Admins can resolve it in the [roster queue](https://otr.stagec.net/admin/rosters). Saving the decision requests its statistics separately. No verification decisions change.
 
 Resume the statistics worker and wait for completion. Check results before the 14-day job retention period expires.
 

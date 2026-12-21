@@ -1,3 +1,4 @@
+import { inferTournament } from '@otr/core/osu/inference';
 import { createHash } from 'node:crypto';
 import { ORPCError } from '@orpc/server';
 import {
@@ -22,6 +23,8 @@ import {
 } from '@otr/core/osu';
 import {
   normalizeRosters,
+  rosterComponents,
+  seriesRosters,
   compatibleRosters,
   rosterGames,
   validRosters,
@@ -122,28 +125,263 @@ export async function rosterIssues(db: Reader, tournamentIds?: number[]) {
       )
     )
     .orderBy(asc(tournaments.name), asc(matches.id));
-  // Until the next automation pass, a valid decision supersedes the
-  // previous rejection. A changed lineup makes that decision stale.
-  const ids = candidates
-    .filter((x) => x.decision && x.reason === 'checks')
-    .map((x) => x.matchId);
-  const byMatch = Map.groupBy(
-    ids.length ? await activePlays(db, inArray(games.matchId, ids)) : [],
-    (r) => r.matchId
-  );
-  return candidates.flatMap(({ decision, ...item }) =>
-    decision &&
-    item.reason === 'checks' &&
-    validRosters(
-      eligiblePlays(byMatch.get(item.matchId) ?? [], false),
-      decision
-    )
-      ? []
-      : [item]
+  // A save can supersede a pending pre-rejection. Confirm the decision
+  // still fits the full tournament before removing it from the queue.
+  const settled = new Set<number>();
+  const pending = candidates.filter((m) => m.decision && m.reason === 'checks');
+  for (const [id, rows] of Map.groupBy(pending, (row) => row.tournamentId)) {
+    const scope = await readEvidence(db, id);
+    const solution = inferTournament(
+      activeSeries(scope, false),
+      scope.t.maximum
+    );
+    for (const row of rows)
+      if (solution.matches.get(row.matchId)?.status === 'confirmed')
+        settled.add(row.matchId);
+  }
+  return candidates.flatMap(({ decision: _decision, ...item }) =>
+    settled.has(item.matchId) ? [] : [item]
   );
 }
 
-export async function readRoster(db: Reader, matchId: number) {
+type Transaction = Parameters<Parameters<DatabaseClient['transaction']>[0]>[0];
+const fingerprint = (value: unknown) =>
+  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+async function readEvidence(db: Reader, tournamentId: number) {
+  const [t] = await db
+    .select({
+      id: tournaments.id,
+      name: tournaments.name,
+      lobbySize: tournaments.lobbySize,
+      status: tournaments.verificationStatus,
+      maximum: tournaments.maxRosterSize,
+    })
+    .from(tournaments)
+    .where(eq(tournaments.id, tournamentId));
+  if (!t) throw new ORPCError('NOT_FOUND', { message: 'Tournament not found' });
+  if (t.lobbySize !== 1)
+    throw new ORPCError('BAD_REQUEST', {
+      message: 'Roster inference requires a 1v1 tournament.',
+    });
+  const records = await db
+    .select({
+      id: matches.id,
+      status: matches.verificationStatus,
+      decision: matches.rosterResolution,
+    })
+    .from(matches)
+    .where(
+      and(
+        eq(matches.tournamentId, t.id),
+        ne(matches.verificationStatus, VerificationStatus.Rejected)
+      )
+    )
+    .orderBy(matches.id);
+  const rows = await activePlays(
+    db,
+    and(
+      eq(matches.tournamentId, t.id),
+      ne(matches.verificationStatus, VerificationStatus.Rejected)
+    )!
+  );
+  const byMatch = Map.groupBy(rows, (r) => r.matchId);
+  const series = records.map((m) => ({
+    ...m,
+    games: eligiblePlays(
+      byMatch.get(m.id) ?? [],
+      m.status === VerificationStatus.Verified
+    ),
+  }));
+  return { t, series, revision: fingerprint([t, records, rows]) };
+}
+
+type Scope = Awaited<ReturnType<typeof readEvidence>>;
+function activeSeries(scope: Scope, verifiedOnly: boolean) {
+  return scope.series.filter(
+    (m) =>
+      m.games.length &&
+      (!verifiedOnly || m.status === VerificationStatus.Verified)
+  );
+}
+
+/** The roster page never lists a registered substitute who did not play. */
+export async function tournamentRosters(db: Reader, id: number) {
+  const scope = await readEvidence(db, id);
+  const { t, revision } = scope;
+  const verifiedOnly = t.status === VerificationStatus.Verified;
+  const active = activeSeries(scope, verifiedOnly);
+  const names = new Map(
+    active.flatMap((m) =>
+      m.games.flatMap((g) =>
+        g.scores.map((s) => [s.playerId, s.username] as const)
+      )
+    )
+  );
+  const solved = inferTournament(active, t.maximum);
+  const groups = solved.groups.map((group) =>
+    group.map((id) => ({ id, username: names.get(id) ?? null }))
+  );
+  return {
+    id,
+    name: t.name,
+    maximum: t.maximum,
+    revision,
+    verifiedOnly,
+    locked: t.status === VerificationStatus.Rejected,
+    activePlayers: names.size,
+    series: active.length,
+    resolved: [...solved.matches.values()].filter((s) => s.sides).length,
+    groups,
+  };
+}
+
+// Match, game and score edits can change the other lobbies that prove a
+// split. Lock a single tournament in a consistent order before re-reading it.
+async function lockEvidence(tx: Transaction, id: number) {
+  await tx.execute(sql`SELECT id FROM tournaments WHERE id=${id} FOR UPDATE`);
+  await tx.execute(
+    sql`SELECT id FROM matches WHERE tournament_id=${id} ORDER BY id FOR UPDATE`
+  );
+  await tx.execute(
+    sql`SELECT g.id FROM games g JOIN matches m ON g.match_id=m.id WHERE m.tournament_id=${id} ORDER BY g.id FOR UPDATE OF g`
+  );
+  await tx.execute(
+    sql`SELECT s.id FROM game_scores s JOIN games g ON s.game_id=g.id JOIN matches m ON m.id=g.match_id WHERE m.tournament_id=${id} ORDER BY s.id FOR UPDATE OF s`
+  );
+}
+async function refreshRosters(
+  tx: Transaction,
+  scope: Scope,
+  context: Context,
+  adminUserId: number,
+  refreshStats = true
+) {
+  const tournamentId = scope.t.id;
+  const job = {
+    tournamentId,
+    requestedByUserId: adminUserId,
+    explicit: true,
+    correlationId: getCorrelationId(context),
+  };
+  if (
+    refreshStats &&
+    scope.t.status === VerificationStatus.Verified &&
+    scope.series.some((m) => m.status === VerificationStatus.Verified)
+  )
+    await enqueueJob(tx, JobQueue.TournamentStats, {
+      ...job,
+      payload: { tournamentId },
+    });
+  if (
+    scope.t.status !== VerificationStatus.Verified ||
+    scope.series.some((m) => m.status !== VerificationStatus.Verified)
+  )
+    await enqueueJob(tx, JobQueue.TournamentChecks, {
+      ...job,
+      payload: { tournamentId, overrideVerifiedState: false },
+    });
+}
+
+export async function saveRosterLimit(
+  context: Context,
+  input: { tournamentId: number; maximum: number | null; revision: string }
+) {
+  const { adminUserId } = ensureAdminSession(context.session);
+  return context.db.transaction(async (tx) => {
+    await lockEvidence(tx, input.tournamentId);
+    const scope = await readEvidence(tx, input.tournamentId);
+    if (scope.t.status === VerificationStatus.Rejected)
+      throw new ORPCError('BAD_REQUEST', {
+        message: 'This tournament is rejected.',
+      });
+    if (scope.revision !== input.revision)
+      throw new ORPCError('CONFLICT', {
+        message:
+          'Tournament data changed. Reload the roster page before saving.',
+      });
+    const maximum = input.maximum;
+    if (maximum === scope.t.maximum) return { changed: false };
+    const decisions = scope.series.filter((m) => m.decision);
+    if (
+      maximum !== null &&
+      !compatibleRosters(
+        decisions.map((m) => m.decision!),
+        maximum
+      )
+    )
+      throw new ORPCError('CONFLICT', {
+        message:
+          'The limit is smaller than a confirmed roster. Check the saved decisions first.',
+      });
+    await withAdminEdit(
+      tx,
+      adminUserId,
+      'tournaments',
+      input.tournamentId,
+      () =>
+        tx
+          .update(tournaments)
+          .set({ maxRosterSize: maximum, updated: sql`CURRENT_TIMESTAMP` })
+          .where(eq(tournaments.id, input.tournamentId))
+    );
+    await refreshRosters(tx, scope, context, adminUserId);
+    return { changed: true };
+  });
+}
+
+function conflictEvidence(
+  active: Scope['series'],
+  matchId: number,
+  eligible: Scope['series'][number]['games']
+) {
+  const groups = rosterComponents(eligible);
+  if (!groups) {
+    // One accidental extra game can make every split impossible. Surface
+    // a unique candidate for inspection, without rejecting anything.
+    const candidates =
+      eligible.length <= 64
+        ? eligible.filter(
+            (g) =>
+              rosterComponents(eligible.filter((x) => g.id !== x.id))?.length
+          )
+        : [];
+    return {
+      gameId: candidates.length === 1 ? candidates[0]!.id : null,
+      related: [],
+    };
+  }
+  const native = seriesRosters(eligible);
+  if (native?.native && groups.length > 1) groups.push(native.sides);
+  const related = new Map<number, { matchId: number; names: string[] }>();
+  for (const m of active) {
+    if (m.id === matchId) continue;
+    for (const g of m.games) {
+      const [a, b] = g.scores;
+      if (
+        g.scores.length === 2 &&
+        a &&
+        b &&
+        groups.some((group) =>
+          group.some(
+            (side) => side.includes(a.playerId) && side.includes(b.playerId)
+          )
+        )
+      ) {
+        related.set(m.id, {
+          matchId: m.id,
+          names: [a, b].map(
+            (player) => player.username ?? '#' + player.playerId
+          ),
+        });
+        break;
+      }
+    }
+  }
+  return { gameId: null, related: [...related.values()] };
+}
+
+async function loadReview(db: Reader, matchId: number) {
   const [match] = await db
     .select({
       id: matches.id,
@@ -164,51 +402,73 @@ export async function readRoster(db: Reader, matchId: number) {
     throw new ORPCError('BAD_REQUEST', {
       message: 'Roster resolution requires a 1v1 tournament.',
     });
-  const rows = await activePlays(db, eq(games.matchId, matchId));
-  const eligible = eligiblePlays(
-    rows,
+  const scope = await readEvidence(db, match.tournamentId);
+  const active = activeSeries(
+    scope,
     match.status === VerificationStatus.Verified
   );
+  const eligible = active.find((m) => m.id === matchId)?.games ?? [];
+  const solution = inferTournament(active, scope.t.maximum);
+  // A prior decision with a different set of players remains in the audit
+  // and blocks publication. Preview the new lineup without requiring the
+  // admin to clear it in a separate write.
+  const preview =
+    match.decision && !validRosters(eligible, match.decision)
+      ? inferTournament(
+          active.map((m) => (m.id === matchId ? { ...m, decision: null } : m)),
+          scope.t.maximum
+        )
+      : solution;
+  const inference = preview.matches.get(matchId) ?? null;
+  const conflict =
+    inference?.status === 'conflict' || inference?.status === 'invalid'
+      ? conflictEvidence(active, matchId, eligible)
+      : null;
   const locked =
     match.status === VerificationStatus.Rejected ||
     match.tournamentStatus === VerificationStatus.Rejected;
   const supported =
     !!match.issue ||
     !!match.decision ||
+    (!!inference && !inference.native && inference.status !== 'duel') ||
     eligible.some(
       (g) =>
         g.teamType === TeamType.HeadToHead ||
         (g.scores.length === 2 && g.scores[0]!.team === g.scores[1]!.team)
     );
-  return {
+  const review = {
     ...match,
     games: eligible,
     locked,
     supported,
-    revision: createHash('sha256')
-      .update(JSON.stringify([match, rows]))
-      .digest('hex'),
+    maximum: scope.t.maximum,
+    inference,
+    conflict,
+    revision: fingerprint([match, scope.revision]),
   };
+  return { scope, active, review, solution };
+}
+
+export async function readRoster(db: Reader, matchId: number) {
+  return (await loadReview(db, matchId)).review;
 }
 
 export async function saveRoster(context: Context, input: SaveRosterInput) {
   const { adminUserId } = ensureAdminSession(context.session);
   return context.db.transaction(async (tx) => {
-    // Revalidate under the same parent-first locks as a refetch. A changed
-    // score, player, or verification decision invalidates the preview.
-    await tx.execute(
-      sql`SELECT t.id FROM tournaments t JOIN matches m ON m.tournament_id=t.id WHERE m.id=${input.matchId} FOR UPDATE OF t`
-    );
-    await tx.execute(
-      sql`SELECT id FROM matches WHERE id=${input.matchId} FOR UPDATE`
-    );
-    await tx.execute(
-      sql`SELECT id FROM games WHERE match_id=${input.matchId} ORDER BY id FOR UPDATE`
-    );
-    await tx.execute(
-      sql`SELECT s.id FROM game_scores s JOIN games g ON s.game_id=g.id WHERE g.match_id=${input.matchId} ORDER BY s.id FOR UPDATE OF s`
-    );
-    const current = await readRoster(tx, input.matchId);
+    const [owner] = await tx
+      .select({ id: matches.tournamentId })
+      .from(matches)
+      .where(eq(matches.id, input.matchId));
+    if (!owner)
+      throw new ORPCError('NOT_FOUND', { message: 'Match not found' });
+    await lockEvidence(tx, owner.id);
+    const {
+      review: current,
+      scope,
+      active,
+      solution,
+    } = await loadReview(tx, input.matchId);
     if (current.locked)
       throw new ORPCError('BAD_REQUEST', {
         message:
@@ -228,46 +488,39 @@ export async function saveRoster(context: Context, input: SaveRosterInput) {
           'Assign every active player once and keep opponents on different sides.',
       });
     const decision = input.sides ? normalizeRosters(input.sides) : null;
-    const tournamentId = current.tournamentId;
     const same = JSON.stringify(decision) === JSON.stringify(current.decision);
     if (same && (!decision || !current.issue)) return { changed: false };
     if (decision) {
-      const others = await tx
-        .select({ decision: matches.rosterResolution })
-        .from(matches)
-        .where(
-          and(
-            eq(matches.tournamentId, tournamentId),
-            ne(matches.id, current.id),
-            ne(matches.verificationStatus, VerificationStatus.Rejected),
-            isNotNull(matches.rosterResolution)
+      const others = scope.series
+        .filter((m) => m.id !== current.id && m.decision)
+        .map((m) => m.decision!);
+      const opponents = scope.series
+        .filter(
+          (m) => m.status === VerificationStatus.Verified && m.id !== current.id
+        )
+        .flatMap((m) =>
+          m.games.flatMap(({ scores, teamType }): RosterSides[] =>
+            scores.length === 2 &&
+            [TeamType.HeadToHead, TeamType.TeamVs].includes(teamType)
+              ? [[[scores[0]!.playerId], [scores[1]!.playerId]]]
+              : []
           )
         );
-      // A verified game is an opposing pair even without a manual decision.
-      const played = await activePlays(
-        tx,
-        and(
-          eq(matches.tournamentId, tournamentId),
-          ne(matches.id, current.id),
-          eq(matches.verificationStatus, VerificationStatus.Verified)
-        )!
-      );
-      const opponents = eligiblePlays(played, true).flatMap(
-        ({ scores, teamType }): RosterSides[] => {
-          if (
-            scores.length !== 2 ||
-            ![TeamType.HeadToHead, TeamType.TeamVs].includes(teamType)
-          )
-            return [];
-          return [[[scores[0]!.playerId], [scores[1]!.playerId]]];
-        }
+      const proposed = inferTournament(
+        active.map((m) => (m.id === current.id ? { ...m, decision } : m)),
+        scope.t.maximum
       );
       if (
-        !compatibleRosters([
-          decision,
-          ...others.map((m) => m.decision!),
-          ...opponents,
-        ])
+        !compatibleRosters(
+          [decision, ...others, ...opponents],
+          scope.t.maximum
+        ) ||
+        [...proposed.matches].some(
+          ([id, result]) =>
+            result.status === 'conflict' &&
+            solution.matches.get(id)?.status !== 'conflict'
+        ) ||
+        proposed.matches.get(current.id)?.status !== 'confirmed'
       )
         throw new ORPCError('CONFLICT', {
           message:
@@ -289,29 +542,11 @@ export async function saveRoster(context: Context, input: SaveRosterInput) {
       await tx
         .insert(matchRosterIssues)
         .values({ matchId: current.id, reason: 'cleared' })
-        .onConflictDoNothing();
-    const job = {
-      tournamentId,
-      correlationId: getCorrelationId(context),
-      requestedByUserId: adminUserId,
-      explicit: true,
-    };
-    if (
-      current.status === VerificationStatus.Verified &&
-      current.tournamentStatus === VerificationStatus.Verified
-    ) {
-      // Clearing an ambiguous assignment must not erase a previously rated result.
-      if (decision)
-        await enqueueJob(tx, JobQueue.TournamentStats, {
-          ...job,
-          payload: { tournamentId },
+        .onConflictDoUpdate({
+          target: matchRosterIssues.matchId,
+          set: { reason: 'cleared' },
         });
-    } else {
-      await enqueueJob(tx, JobQueue.TournamentChecks, {
-        ...job,
-        payload: { tournamentId, overrideVerifiedState: false },
-      });
-    }
+    await refreshRosters(tx, scope, context, adminUserId, decision !== null);
     return { changed: true };
   });
 }

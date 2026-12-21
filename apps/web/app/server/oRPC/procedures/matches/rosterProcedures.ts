@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { adminMutationProcedure, adminProcedure } from '../base';
-import { readRoster, rosterIssues, saveRoster } from './rosterResolution';
+import {
+  readRoster,
+  rosterIssues,
+  saveRoster,
+  tournamentRosters,
+  saveRosterLimit,
+} from './rosterResolution';
 import { ensureAdminSession } from '../shared/adminGuard';
 
 const id = z.number().int().positive();
@@ -27,3 +33,20 @@ export const listRosterIssues = adminProcedure
     ensureAdminSession(context.session);
     return rosterIssues(context.db, input.tournamentIds);
   });
+
+export const getTournamentRosters = adminProcedure
+  .input(z.object({ tournamentId: id }))
+  .handler(({ context, input }) => {
+    ensureAdminSession(context.session);
+    return tournamentRosters(context.db, input.tournamentId);
+  });
+export const updateRosterLimit = adminMutationProcedure
+  .input(
+    z.object({
+      tournamentId: id,
+      revision: z.string().length(64),
+      maximum: id.max(2147483647).nullable(),
+    })
+  )
+  .output(z.object({ changed: z.boolean() }))
+  .handler(({ context, input }) => saveRosterLimit(context, input));

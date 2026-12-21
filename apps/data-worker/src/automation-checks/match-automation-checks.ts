@@ -1,4 +1,5 @@
-import { confirmedRosters } from '@otr/core/osu/roster';
+import type { InferredSeries } from '@otr/core/osu/inference';
+import { confirmedRosters, validRosters } from '@otr/core/osu/roster';
 import { resolveDuel } from '@otr/core/osu/duel';
 import {
   GameRejectionReason,
@@ -33,13 +34,22 @@ export class MatchAutomationChecks {
 
   process(
     match: AutomationMatch,
-    tournament: AutomationTournament
+    tournament: AutomationTournament,
+    result?: InferredSeries
   ): MatchRejectionReason {
     match.warningFlags = MatchWarningFlags.None;
 
     this.applyBeatmapWarning(match);
     this.applyNameFormatWarning(match);
-    let rejection = this.checkRosterIntegrity(match, tournament.lobbySize);
+    let rejection = result?.sides
+      ? MatchRejectionReason.None
+      : result &&
+          (result.status !== 'invalid' ||
+            match.games.some((g) =>
+              isPreVerifiedOrVerified(g.verificationStatus)
+            ))
+        ? MatchRejectionReason.FailedTeamVsConversion
+        : this.checkRosterIntegrity(match, tournament.lobbySize);
 
     if (
       match.games.some(
@@ -70,7 +80,11 @@ export class MatchAutomationChecks {
 
   /** Run after the score and game checks, so a rejected spectator cannot
    * supply an opponent or prevent a real pair from being recognized. */
-  checkDuel(match: AutomationMatch, tournament: AutomationTournament) {
+  checkDuel(
+    match: AutomationMatch,
+    tournament: AutomationTournament,
+    result?: InferredSeries
+  ) {
     if (tournament.lobbySize !== 1) return;
     // The validation view contains only eligible scores. A TeamVs game
     // whose sole problem is its colors may be supported by an H2H pair.
@@ -91,9 +105,17 @@ export class MatchAutomationChecks {
       match.rosterResolution
     );
     const hasHeadToHead = games.some((g) => g.teamType === TeamType.HeadToHead);
-    const duel = match.rosterResolution
-      ? manual
-      : resolveDuel(tournament.lobbySize, games);
+    const duel = result
+      ? result.sides &&
+        validRosters(
+          games.filter((g) => g.scores.length >= 2),
+          result.sides
+        )
+        ? result.sides
+        : null
+      : match.rosterResolution
+        ? manual
+        : resolveDuel(tournament.lobbySize, games);
     const ambiguous =
       !duel &&
       (hasHeadToHead ||

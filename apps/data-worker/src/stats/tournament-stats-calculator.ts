@@ -1,4 +1,5 @@
-import { seriesRosters, type RosterSides } from '@otr/core/osu/roster';
+import type { RosterSides } from '@otr/core/osu/roster';
+import { inferTournament, type InferredSeries } from '@otr/core/osu/inference';
 import { Team, TeamType, VerificationStatus } from '@otr/core/osu';
 
 import { calculateOtrMatchCosts } from './match-cost-calculator';
@@ -172,8 +173,25 @@ export class TournamentStatsCalculator {
     const unresolvedMatchIds: number[] = [];
     let totalPlayerMatchStats = 0;
 
-    for (const match of verifiedMatches) {
-      const matchResult = this.processMatch(match, tournament.lobbySize);
+    const series = verifiedMatches.map((match) => ({
+      id: match.id,
+      match,
+      decision: match.rosterResolution,
+      games: ensureVerified(match.games)
+        .map((game) => ({ ...game, scores: ensureVerified(game.scores) }))
+        .filter((game) => game.scores.length >= 2),
+    }));
+    const rosters =
+      tournament.lobbySize === 1
+        ? inferTournament(series, tournament.maxRosterSize)
+        : null;
+    for (const { match, games } of series) {
+      const matchResult = this.processMatch(
+        match,
+        tournament.lobbySize,
+        games,
+        rosters?.matches.get(match.id)
+      );
       if (!matchResult) {
         skippedMatchIds.push(match.id);
         continue;
@@ -205,7 +223,8 @@ export class TournamentStatsCalculator {
     const playerTournamentStats = this.aggregateTournamentStats(
       tournament,
       verifiedMatches,
-      matchResults
+      matchResults,
+      rosters?.groups
     );
 
     return {
@@ -227,7 +246,9 @@ export class TournamentStatsCalculator {
    */
   private processMatch(
     match: StatsMatch,
-    lobbySize: number
+    lobbySize: number,
+    countedGames: StatsGame[],
+    resolved?: InferredSeries
   ): MatchProcessingResult | StatsCalculationFailure | null {
     if (match.verificationStatus !== VerificationStatus.Verified) {
       return null;
@@ -237,19 +258,12 @@ export class TournamentStatsCalculator {
       return null;
     }
 
-    const countedGames = ensureVerified(match.games)
-      .map((game) => ({ ...game, scores: ensureVerified(game.scores) }))
-      .filter((game) => game.scores.length >= 2);
     if (!countedGames.length) return null;
-    const resolved =
-      lobbySize === 1
-        ? seriesRosters(countedGames, match.rosterResolution)
-        : null;
     const sides = resolved && !resolved.native ? resolved.sides : null;
     // Replacing only a subset would erase the other rated matches.
     if (
       lobbySize === 1
-        ? !resolved
+        ? !resolved?.sides
         : countedGames.some((g) => g.teamType === TeamType.HeadToHead)
     ) {
       return {
@@ -385,8 +399,17 @@ export class TournamentStatsCalculator {
   private aggregateTournamentStats(
     tournament: StatsTournament,
     matches: StatsMatch[],
-    matchResults: MatchProcessingResult[]
+    matchResults: MatchProcessingResult[],
+    groups?: number[][]
   ): PlayerTournamentStatRecord[] {
+    const active = new Set(
+      matchResults.flatMap((m) => m.playerMatchStats.map((p) => p.playerId))
+    );
+    const teams = new Map<number, number[]>();
+    for (const roster of groups ?? []) {
+      const players = roster.filter((id) => active.has(id));
+      for (const id of players) teams.set(id, players);
+    }
     const matchById = new Map(
       matches.map((match) => [match.id, match] as const)
     );
@@ -490,7 +513,11 @@ export class TournamentStatsCalculator {
         gamesWon,
         gamesLost,
         matchWinRate: matchesPlayed > 0 ? matchesWon / matchesPlayed : 0,
-        teammateIds: Array.from(data.teammateIds),
+        // Match records name only the players on that day. The tournament
+        // roster also includes teammates connected through a substitute.
+        teammateIds:
+          teams.get(playerId)?.filter((id) => id !== playerId) ??
+          Array.from(data.teammateIds),
       });
     }
 

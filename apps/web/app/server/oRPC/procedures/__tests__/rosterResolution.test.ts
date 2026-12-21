@@ -12,6 +12,8 @@ import * as schema from '@otr/core/db/schema';
 import type { RosterSides } from '@otr/core/osu/roster';
 import {
   saveRoster,
+  tournamentRosters,
+  saveRosterLimit,
   readRoster,
   rosterIssues,
 } from '../matches/rosterResolution';
@@ -41,7 +43,7 @@ describe.skipIf(!testDatabaseUrl)('roster resolution', () => {
     await db
       .delete(schema.tournaments)
       .where(eq(schema.tournaments.name, name));
-    await removePlayers(db, users.slice(1));
+    await removePlayers(db, [...users.slice(1), baseId + 5]);
   };
   const stored = async () =>
     db.query.matches.findFirst({
@@ -141,6 +143,163 @@ describe.skipIf(!testDatabaseUrl)('roster resolution', () => {
     matchId: mid,
     revision: (await review()).revision,
     sides: sides(),
+  });
+  it('audits a documented roster limit, queues statistics and rejects stale limits and oversized sides', async () => {
+    const previous = await tournamentRosters(db, tid);
+    expect(previous.maximum).toBeNull();
+    expect(previous.groups.map((g) => g.map((p) => p.id))).toEqual(sides());
+    const args = { tournamentId: tid, revision: previous.revision, maximum: 1 };
+    await saveRosterLimit(context(), args);
+    const t = await db.query.tournaments.findFirst({
+      where: eq(schema.tournaments.id, tid),
+      with: { modifications: { with: { audit: true } } },
+    });
+    expect(t).toMatchObject({
+      verificationStatus: VerificationStatus.Verified,
+      maxRosterSize: 1,
+    });
+    expect(t?.modifications).toHaveLength(1);
+    expect(t?.modifications[0]?.audit).toMatchObject({
+      referenceIdLock: tid,
+      actionUserId: admin,
+      changes: { max_roster_size: { modification: 'set', newValue: 1 } },
+    });
+    expect(
+      (
+        await db
+          .select()
+          .from(schema.jobs)
+          .where(eq(schema.jobs.requestedByUserId, admin))
+      ).map((j) => j.queue)
+    ).toEqual([JobQueue.TournamentStats]);
+    await expect(
+      saveRosterLimit(context(), { ...args, maximum: 3 })
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect((await review()).inference?.status).toBe('conflict');
+    await expect(saveRoster(context(), await input())).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    await saveRosterLimit(context(), {
+      ...args,
+      maximum: null,
+      revision: (await tournamentRosters(db, tid)).revision,
+    });
+    const released = await db.query.tournaments.findFirst({
+      where: eq(schema.tournaments.id, tid),
+      with: { modifications: true },
+    });
+    expect(released?.maxRosterSize).toBeNull();
+    expect(released?.modifications).toEqual([]);
+  });
+  it('requires an admin and refuses a limit below a confirmed decision', async () => {
+    const limit = async () => ({
+      tournamentId: tid,
+      maximum: 1,
+      revision: (await tournamentRosters(db, tid)).revision,
+    });
+    await expect(
+      saveRosterLimit({ db, session: null }, await limit())
+    ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    await expect(
+      saveRosterLimit(
+        { db, session: { dbUser: { id: admin, scopes: [] } } },
+        await limit()
+      )
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await saveRoster(context(), await input());
+    await expect(
+      saveRosterLimit(context(), await limit())
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect((await stored())?.rosterResolution).toEqual(sides());
+  });
+  it('invalidates a preview when another match changes the tournament evidence', async () => {
+    const args = await input();
+    const [m] = await db
+      .insert(schema.matches)
+      .values({
+        tournamentId: tid,
+        osuId: baseId + 8,
+        verificationStatus: VerificationStatus.Verified,
+        rosterResolution: [[players[0]!], [players[2]!]],
+      })
+      .returning();
+    expect((await review()).revision).not.toBe(args.revision);
+    await expect(saveRoster(context(), args)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect(m!.id).not.toBe(mid);
+  });
+  it('refuses a limit below a team linked by multiple confirmed lineups', async () => {
+    await saveRoster(context(), await input());
+    const [extra] = await db
+      .insert(schema.players)
+      .values({ osuId: baseId + 5, username: 'third teammate' })
+      .returning();
+    await db.insert(schema.matches).values({
+      tournamentId: tid,
+      osuId: baseId + 6,
+      verificationStatus: VerificationStatus.Verified,
+      rosterResolution: [[players[0]!, extra!.id], [players[2]!]],
+    });
+    const view = await tournamentRosters(db, tid);
+    await expect(
+      saveRosterLimit(context(), {
+        tournamentId: tid,
+        maximum: 2,
+        revision: view.revision,
+      })
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('does not let a valid local decision hide a subsequent tournament conflict', async () => {
+    await db
+      .update(schema.matches)
+      .set({
+        verificationStatus: VerificationStatus.PreRejected,
+        rejectionReason: MatchRejectionReason.FailedTeamVsConversion,
+      })
+      .where(eq(schema.matches.id, mid));
+    await saveRoster(context(), await input());
+    expect(await rosterIssues(db, [tid])).toEqual([]);
+    const [other] = await db
+      .insert(schema.matches)
+      .values({
+        tournamentId: tid,
+        osuId: baseId + 7,
+        verificationStatus: VerificationStatus.Verified,
+      })
+      .returning();
+    const [g] = await db
+      .insert(schema.games)
+      .values({
+        osuId: baseId + 20,
+        matchId: other!.id,
+        ruleset: 0,
+        mods: 0,
+        teamType: TeamType.HeadToHead,
+        scoringType: 3,
+        verificationStatus: VerificationStatus.Verified,
+      })
+      .returning();
+    await db.execute(sql`INSERT INTO game_scores(game_id,player_id,team,raw_score,placement,accuracy,max_combo,pass,legacy_perfect,is_perfect_combo,grade,mods,ruleset,legacy_total_score,verification_status,rejection_reason)
+    SELECT DISTINCT ON(player_id) ${g!.id},player_id,team,raw_score,placement,accuracy,max_combo,pass,legacy_perfect,is_perfect_combo,grade,mods,ruleset,legacy_total_score,verification_status,rejection_reason
+    FROM game_scores WHERE player_id IN (${players[0]},${players[1]}) ORDER BY player_id,id`);
+    expect((await rosterIssues(db, [tid])).map((i) => i.matchId)).toEqual([
+      mid,
+    ]);
+    expect((await review()).conflict?.related.map((m) => m.matchId)).toEqual([
+      other!.id,
+    ]);
+  });
+  it('upgrades a stale automatic queue entry when the admin clears the decision', async () => {
+    await saveRoster(context(), await input());
+    await db
+      .insert(schema.matchRosterIssues)
+      .values({ matchId: mid, reason: 'statistics' });
+    await saveRoster(context(), { ...(await input()), sides: null });
+    expect(await rosterIssues(db, [tid])).toMatchObject([
+      { matchId: mid, reason: 'cleared' },
+    ]);
   });
   it('links the decision to its exact audit and preserves scores and verification', async () => {
     const before = await pool.query('select * from game_scores where id=$1', [
@@ -255,6 +414,17 @@ describe.skipIf(!testDatabaseUrl)('roster resolution', () => {
     expect((await rosterIssues(db, [tid])).map((x) => x.matchId)).toEqual([
       mid,
     ]);
+    const fresh = await review();
+    const updated: RosterSides = [players.slice(0, 2), [players[2]!]];
+    expect(fresh.inference?.sides).toEqual(updated);
+    expect(fresh.decision).toEqual(sides());
+    await saveRoster(context(), {
+      matchId: mid,
+      revision: fresh.revision,
+      sides: updated,
+    });
+    expect((await stored())?.rosterResolution).toEqual(updated);
+    expect(await rosterIssues(db, [tid])).toEqual([]);
   });
   it('prevents joining opponents from a different verified 1v1 match', async () => {
     const [other] = await db

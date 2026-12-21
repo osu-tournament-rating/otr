@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { Ruleset, Team, TeamType, VerificationStatus } from '@otr/core/osu';
 
 import type { DatabaseClient } from '../db';
@@ -63,24 +63,9 @@ export class TournamentStatsService {
 
     if (!result.success) {
       if (result.unresolvedMatchIds?.length && tournament.lobbySize === 1) {
-        const ids = new Set(result.unresolvedMatchIds);
-        const affected = tournament.matches
-          .filter((m) => ids.has(m.id))
-          .map((m) => ({ id: m.id, roster: m.rosterResolution ?? null }));
-        // Compare under lock. An admin who saved during calculation wins
-        // even when this worker was waiting for that transaction to finish.
-        await this.db.execute(sql`
-          WITH pending AS MATERIALIZED (
-            SELECT m.id FROM matches m
-            JOIN jsonb_to_recordset(${JSON.stringify(affected)}::jsonb)
-              AS x(id int,roster jsonb) ON m.id=x.id
-            WHERE m.tournament_id=${tournamentId} AND m.verification_status=${VerificationStatus.Verified}
-              AND m.roster_resolution IS NOT DISTINCT FROM x.roster
-            ORDER BY m.id FOR SHARE OF m
-          )
-          INSERT INTO match_roster_issues(match_id,reason)
-          SELECT id,'statistics' FROM pending
-          ON CONFLICT DO NOTHING`);
+        await this.db.transaction((tx) =>
+          this.syncRosterIssues(tx, tournament, result.unresolvedMatchIds!)
+        );
         this.logger.info(
           'Deferred tournament statistics for roster decisions',
           { tournamentId, matchIds: result.unresolvedMatchIds }
@@ -110,7 +95,12 @@ export class TournamentStatsService {
       );
     }
 
-    await this.persistCalculationResults(tournament, result);
+    if ((await this.persistCalculationResults(tournament, result)) === 'held') {
+      this.logger.info('Deferred statistics for an explicit roster decision', {
+        tournamentId,
+      });
+      return { status: 'skipped', reason: 'Waiting for roster decisions' };
+    }
 
     this.logger.info(
       `Tournament ${tournament.id} statistics processed successfully [Matches: ${result.verifiedMatchesCount} | PlayerTournamentStats: ${result.playerTournamentStatsCount} | PlayerMatchStats: ${result.playerMatchStatsCount}]`,
@@ -133,6 +123,7 @@ export class TournamentStatsService {
       columns: {
         id: true,
         lobbySize: true,
+        maxRosterSize: true,
         verificationStatus: true,
       },
       with: {
@@ -214,6 +205,7 @@ export class TournamentStatsService {
     return {
       id: tournamentRow.id,
       lobbySize: tournamentRow.lobbySize,
+      maxRosterSize: tournamentRow.maxRosterSize,
       verificationStatus:
         tournamentRow.verificationStatus as VerificationStatus,
       matches:
@@ -266,6 +258,143 @@ export class TournamentStatsService {
     };
   }
 
+  /** Recheck all roster evidence under the same locks before changing
+   * either the admin queue or the published results. */
+  private async syncRosterIssues(
+    tx: Parameters<Parameters<DatabaseClient['transaction']>[0]>[0],
+    tournament: StatsTournament,
+    unresolved: number[]
+  ) {
+    const verifiedMatches = tournament.matches.filter(
+      (m) => m.verificationStatus === VerificationStatus.Verified
+    );
+    const matchIds = verifiedMatches.map((m) => m.id);
+    // The admin editor locks the tournament before its matches. Acquire
+    // this lock now, before a later stats insert needs the parent FK.
+    const [parent] = await tx
+      .select({
+        status: schema.tournaments.verificationStatus,
+        lobbySize: schema.tournaments.lobbySize,
+        maxRosterSize: schema.tournaments.maxRosterSize,
+      })
+      .from(schema.tournaments)
+      .where(eq(schema.tournaments.id, tournament.id))
+      .for('share');
+    if (
+      !parent ||
+      parent.status !== tournament.verificationStatus ||
+      parent.lobbySize !== tournament.lobbySize ||
+      parent.maxRosterSize !== (tournament.maxRosterSize ?? null)
+    )
+      throw new Error('Tournament changed while calculating statistics');
+    const decisions = await tx
+      .select({
+        id: schema.matches.id,
+        roster: schema.matches.rosterResolution,
+      })
+      .from(schema.matches)
+      .where(
+        and(
+          eq(schema.matches.tournamentId, tournament.id),
+          eq(schema.matches.verificationStatus, VerificationStatus.Verified)
+        )
+      )
+      .orderBy(schema.matches.id)
+      .for('share');
+    const previous = new Map(
+      verifiedMatches.map((m) => [
+        m.id,
+        JSON.stringify(m.rosterResolution ?? null),
+      ])
+    );
+    if (
+      decisions.length !== matchIds.length ||
+      decisions.some((d) => previous.get(d.id) !== JSON.stringify(d.roster))
+    )
+      throw new Error('Roster changed while calculating tournament statistics');
+
+    const gameSnapshot = new Map(
+      verifiedMatches.flatMap((m) => m.games.map((g) => [g.id, g] as const))
+    );
+    const games = await tx
+      .select({
+        id: schema.games.id,
+        matchId: schema.games.matchId,
+        mode: schema.games.teamType,
+        status: schema.games.verificationStatus,
+      })
+      .from(schema.games)
+      .where(inArray(schema.games.matchId, matchIds))
+      .orderBy(schema.games.id)
+      .for('share');
+    if (
+      games.length !== gameSnapshot.size ||
+      games.some((g) => {
+        const prior = gameSnapshot.get(g.id);
+        return (
+          !prior ||
+          prior.matchId !== g.matchId ||
+          prior.teamType !== g.mode ||
+          prior.verificationStatus !== g.status
+        );
+      })
+    )
+      throw new Error('Games changed while calculating tournament statistics');
+    const scoreSnapshot = new Map(
+      [...gameSnapshot.values()].flatMap((g) =>
+        g.scores.map((s) => [s.id, s] as const)
+      )
+    );
+    const scores = await tx
+      .select({
+        id: schema.gameScores.id,
+        gameId: schema.gameScores.gameId,
+        playerId: schema.gameScores.playerId,
+        score: schema.gameScores.score,
+        team: schema.gameScores.team,
+        status: schema.gameScores.verificationStatus,
+      })
+      .from(schema.gameScores)
+      .where(inArray(schema.gameScores.gameId, [...gameSnapshot.keys()]))
+      .orderBy(schema.gameScores.id)
+      .for('share');
+    if (
+      scores.length !== scoreSnapshot.size ||
+      scores.some((s) => {
+        const prior = scoreSnapshot.get(s.id);
+        return (
+          !prior ||
+          prior.gameId !== s.gameId ||
+          prior.playerId !== s.playerId ||
+          prior.team !== s.team ||
+          prior.score !== s.score ||
+          prior.verificationStatus !== s.status
+        );
+      })
+    )
+      throw new Error('Scores changed while calculating tournament statistics');
+
+    const held = new Set(unresolved);
+    const settled = matchIds.filter((id) => !held.has(id));
+    if (settled.length)
+      await tx
+        .delete(schema.matchRosterIssues)
+        .where(
+          and(
+            inArray(schema.matchRosterIssues.matchId, settled),
+            inArray(schema.matchRosterIssues.reason, [
+              'statistics',
+              'restoration',
+            ])
+          )
+        );
+    if (held.size)
+      await tx
+        .insert(schema.matchRosterIssues)
+        .values([...held].map((matchId) => ({ matchId, reason: 'statistics' })))
+        .onConflictDoNothing();
+  }
+
   private async persistCalculationResults(
     tournament: StatsTournament,
     result: StatsCalculationSuccess
@@ -285,59 +414,18 @@ export class TournamentStatsService {
       match.games.map((game) => game.id)
     );
 
-    await this.db.transaction(async (tx) => {
+    return this.db.transaction(async (tx) => {
       if (tournament.lobbySize === 1 && matchIds.length) {
-        // The admin editor locks the tournament before its matches. Acquire
-        // this lock now, before a later stats insert needs the parent FK.
-        const [parent] = await tx
-          .select({
-            status: schema.tournaments.verificationStatus,
-            lobbySize: schema.tournaments.lobbySize,
-          })
-          .from(schema.tournaments)
-          .where(eq(schema.tournaments.id, tournament.id))
+        await this.syncRosterIssues(tx, tournament, []);
+        // Explicit holds outlive inferred answers. Only an admin's confirmation
+        // can release a merged lobby or a cleared roster decision.
+        const [held] = await tx
+          .select({ id: schema.matchRosterIssues.matchId })
+          .from(schema.matchRosterIssues)
+          .where(inArray(schema.matchRosterIssues.matchId, matchIds))
+          .limit(1)
           .for('share');
-        if (
-          !parent ||
-          parent.status !== tournament.verificationStatus ||
-          parent.lobbySize !== tournament.lobbySize
-        )
-          throw new Error('Tournament changed while calculating statistics');
-        const decisions = await tx
-          .select({
-            id: schema.matches.id,
-            roster: schema.matches.rosterResolution,
-          })
-          .from(schema.matches)
-          .where(
-            and(
-              eq(schema.matches.tournamentId, tournament.id),
-              inArray(schema.matches.id, matchIds)
-            )
-          )
-          .orderBy(schema.matches.id)
-          .for('share');
-        const previous = new Map(
-          verifiedMatches.map((m) => [
-            m.id,
-            JSON.stringify(m.rosterResolution ?? null),
-          ])
-        );
-        if (
-          decisions.length !== matchIds.length ||
-          decisions.some((d) => previous.get(d.id) !== JSON.stringify(d.roster))
-        )
-          throw new Error(
-            'Roster changed while calculating tournament statistics'
-          );
-        await tx
-          .delete(schema.matchRosterIssues)
-          .where(
-            and(
-              inArray(schema.matchRosterIssues.matchId, matchIds),
-              eq(schema.matchRosterIssues.reason, 'statistics')
-            )
-          );
+        if (held) return 'held' as const;
       }
       if (gameIds.length > 0) {
         await tx
