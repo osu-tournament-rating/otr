@@ -4,7 +4,11 @@ import { AuditEntityType } from '@otr/core/osu';
 import { useState } from 'react';
 import useSWR from 'swr';
 import { entityTypeToSlug } from '@/lib/audit-entity-types';
-import { getAuditFieldLabel, formatAuditValue } from '@/lib/kit/format/audit';
+import {
+  getAuditFieldLabel,
+  formatAuditValue,
+  formatExcludedPlay,
+} from '@/lib/kit/format/audit';
 import { orpc } from '@/lib/orpc/orpc';
 import type {
   CorrectableObject,
@@ -133,9 +137,7 @@ export function useCorrections(
               }
             />
             <span>
-              osu! game #{item.osuGameId}
-              {item.playerId !== null &&
-                ` · Score for player #${item.playerId}`}
+              {formatExcludedPlay(item)}
               <span className="block text-xs text-muted-foreground">
                 {item.auditId
                   ? `Deletion #${item.auditId}`
