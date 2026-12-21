@@ -1,3 +1,4 @@
+import type { RosterSides } from '@otr/core/osu/roster';
 import {
   GameRejectionReason,
   GameWarningFlags,
@@ -33,6 +34,7 @@ export interface AutomationBeatmap {
 }
 
 export interface AutomationMatch {
+  rosterResolution?: RosterSides | null;
   id: number;
   name: string;
   startTime: string | null;

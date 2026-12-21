@@ -1,3 +1,7 @@
+'use client';
+import { useRosterIssues } from '@/components/matches/useRosterIssues';
+import { hasAdminScope } from '@/lib/auth/roles';
+import { useSession } from '@/lib/hooks/useSession';
 import { RowList, RowListItem } from '@/components/kit/layout/RowList';
 import TournamentListRow, {
   TOURNAMENT_ROW_COLUMNS,
@@ -31,12 +35,22 @@ export default function TournamentList({
 }: {
   tournaments: TournamentListItem[];
 }) {
+  const session = useSession();
+  const { data } = useRosterIssues(
+    hasAdminScope(session?.scopes),
+    tournaments.filter((t) => t.lobbySize === 1).map((t) => t.id)
+  );
+  const byTournament = Map.groupBy(data ?? [], (m) => m.tournamentId);
   return (
     <>
       <TournamentListColumns />
       <RowList aria-label="Tournament submissions">
         {tournaments.map((tournament) => (
-          <TournamentListRow key={tournament.id} tournament={tournament} />
+          <TournamentListRow
+            key={tournament.id}
+            tournament={tournament}
+            issueCount={byTournament.get(tournament.id)?.length}
+          />
         ))}
       </RowList>
     </>

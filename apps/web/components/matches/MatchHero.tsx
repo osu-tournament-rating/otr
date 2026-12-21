@@ -1,4 +1,5 @@
 'use client';
+import { RosterDialog } from './RosterDialog';
 
 import {
   AdminNoteRouteTarget,
@@ -73,6 +74,7 @@ export default function MatchHero({
   const isAdmin = hasAdminScope(session?.scopes ?? []);
   const router = useRouter();
   const [editing, setEditing] = useState(false);
+  const [resolving, setResolving] = useState(false);
   const [merging, setMerging] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [viewingNotes, setViewingNotes] = useState(false);
@@ -168,6 +170,12 @@ export default function MatchHero({
                     ) : undefined,
                   onSelect: () => setViewingNotes(true),
                 },
+                match.tournament?.lobbySize === 1 && {
+                  label: 'Resolve rosters',
+                  icon: Users,
+                  group: 'data',
+                  onSelect: () => setResolving(true),
+                },
                 {
                   label: 'Merge matches',
                   icon: GitMerge,
@@ -256,6 +264,12 @@ export default function MatchHero({
 
       {isAdmin ? (
         <>
+          {resolving && (
+            <RosterDialog
+              matchId={match.id}
+              onClose={() => setResolving(false)}
+            />
+          )}
           <MatchEditDialog
             match={match}
             open={editing}

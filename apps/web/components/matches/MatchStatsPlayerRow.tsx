@@ -48,12 +48,17 @@ function PlayerBadges({
 }) {
   const team = player.team ? TEAMS[player.team] : null;
 
-  if (team === null && !player.won) {
+  if (team === null && !player.side && !player.won) {
     return null;
   }
 
   return (
     <div className={cn('flex flex-wrap items-center gap-1.5', className)}>
+      {player.side ? (
+        <Badge size="sm" variant="outline">
+          {player.side}
+        </Badge>
+      ) : null}
       {team !== null ? (
         <Badge size="sm" variant="outline" swatch={getTeamColor(team)}>
           {TEAM_LABELS[team]}

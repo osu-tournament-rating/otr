@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Ruleset, Team, TeamType, VerificationStatus } from '@otr/core/osu';
 
 import type { DatabaseClient } from '../db';
@@ -62,6 +62,26 @@ export class TournamentStatsService {
     const result = this.calculator.calculateAllStatistics(tournament);
 
     if (!result.success) {
+      if (result.unresolvedMatchIds?.length && tournament.lobbySize === 1) {
+        const ids = new Set(result.unresolvedMatchIds);
+        const affected = tournament.matches
+          .filter((m) => ids.has(m.id))
+          .map((m) => ({ id: m.id, roster: m.rosterResolution ?? null }));
+        // Compare under lock. An admin who saved during calculation wins
+        // even when this worker was waiting for that transaction to finish.
+        await this.db.execute(sql`
+          WITH pending AS MATERIALIZED (
+            SELECT m.id FROM matches m
+            JOIN jsonb_to_recordset(${JSON.stringify(affected)}::jsonb)
+              AS x(id int,roster jsonb) ON m.id=x.id
+            WHERE m.tournament_id=${tournamentId} AND m.verification_status=${VerificationStatus.Verified}
+              AND m.roster_resolution IS NOT DISTINCT FROM x.roster
+            ORDER BY m.id FOR SHARE OF m
+          )
+          INSERT INTO match_roster_issues(match_id,reason)
+          SELECT id,'statistics' FROM pending
+          ON CONFLICT DO NOTHING`);
+      }
       this.logger.error(
         `Failed to calculate statistics for tournament ${tournament.id}: ${result.errorMessage ?? 'Unknown error'}`,
         {
@@ -116,6 +136,7 @@ export class TournamentStatsService {
           orderBy: [schema.matches.id],
           columns: {
             id: true,
+            rosterResolution: true,
             verificationStatus: true,
           },
           with: {
@@ -193,6 +214,7 @@ export class TournamentStatsService {
       matches:
         tournamentRow.matches?.map((match): StatsMatch => ({
           id: match.id,
+          rosterResolution: match.rosterResolution,
           verificationStatus: match.verificationStatus as VerificationStatus,
           games:
             match.games?.map((game): StatsMatch['games'][number] => ({
@@ -259,6 +281,43 @@ export class TournamentStatsService {
     );
 
     await this.db.transaction(async (tx) => {
+      if (tournament.lobbySize === 1 && matchIds.length) {
+        const decisions = await tx
+          .select({
+            id: schema.matches.id,
+            roster: schema.matches.rosterResolution,
+          })
+          .from(schema.matches)
+          .where(
+            and(
+              eq(schema.matches.tournamentId, tournament.id),
+              inArray(schema.matches.id, matchIds)
+            )
+          )
+          .orderBy(schema.matches.id)
+          .for('share');
+        const previous = new Map(
+          verifiedMatches.map((m) => [
+            m.id,
+            JSON.stringify(m.rosterResolution ?? null),
+          ])
+        );
+        if (
+          decisions.length !== matchIds.length ||
+          decisions.some((d) => previous.get(d.id) !== JSON.stringify(d.roster))
+        )
+          throw new Error(
+            'Roster changed while calculating tournament statistics'
+          );
+        await tx
+          .delete(schema.matchRosterIssues)
+          .where(
+            and(
+              inArray(schema.matchRosterIssues.matchId, matchIds),
+              eq(schema.matchRosterIssues.reason, 'statistics')
+            )
+          );
+      }
       if (gameIds.length > 0) {
         await tx
           .delete(schema.gameRosters)

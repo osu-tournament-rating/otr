@@ -28,6 +28,16 @@ At any point in this process, individual games or matches falling under the exce
 
 Finally, any remaining `PreVerified` data is marked as `Verified`, and any remaining `PreRejected` data is marked as `Rejected`.
 
+### Resolving 1v1 rosters
+
+The [roster queue](https://otr.stagec.net/admin/rosters) lists matches with unresolved opponents. Admins can also open the issue count on a tournament's Matches tab. A roster issue is separate from the verification status.
+
+1. Select **Resolve rosters** and check the eligible games against the tournament sheet. If a game has an extra player or a missing score, correct the game first.
+1. For two players, select **Confirm opponents**. When players rotate, choose the team of each named player. Players who shared an opponent in that match appear together automatically.
+1. Check the teams and the result, then select **Save rosters**. If the sheet does not establish a player's team, leave the match in the queue.
+
+Saving records the decision in the match audit log. It preserves the score colors and verification decisions. The worker runs checks for pending matches and updates statistics for verified results. **Clear decision** returns the match to the queue.
+
 ### Restricted player data
 
 Match data involving players who were restricted, including those who were tournament banned for foul play, is handled by the system just like any other match data. However, restricted players will not appear on any rating leaderboards. Depending on the influence of such players on the match, the o!TR team may include or exclude such games or matches from verification on a case-by-case basis.

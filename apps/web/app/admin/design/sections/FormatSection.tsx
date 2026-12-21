@@ -268,6 +268,15 @@ const AUDIT_CHANGES: Array<{
   },
   {
     entityType: AuditEntityType.Match,
+    field: 'rosterResolution',
+    originalValue: null,
+    newValue: [
+      [12, 15],
+      [31, 42],
+    ],
+  },
+  {
+    entityType: AuditEntityType.Match,
     field: 'excludedPlays',
     originalValue: [{ osuGameId: 123456, playerId: 4321, auditId: 9 }],
     newValue: null,

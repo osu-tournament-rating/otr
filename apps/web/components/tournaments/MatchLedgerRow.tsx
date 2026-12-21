@@ -4,6 +4,7 @@ import { Team, VerificationStatus } from '@otr/core/osu';
 import { NotebookPen } from 'lucide-react';
 import Link from 'next/link';
 
+import { Badge } from '@/components/kit/status/Badge';
 import { Timestamp } from '@/components/kit/format/Timestamp';
 import { VerificationStatusIcon } from '@/components/kit/status/VerificationStatusIcon';
 import { MissingValue } from '@/components/kit/tables/MissingValue';
@@ -217,6 +218,11 @@ export default function MatchLedgerRow({
       <div className="flex min-w-0 items-center gap-1.5">
         <MatchTitle match={match} />
         <Notes match={match} />
+        {match.rosterIssue && (
+          <Badge size="sm" tone="warning">
+            Roster issue
+          </Badge>
+        )}
       </div>
 
       <VerificationStatusIcon

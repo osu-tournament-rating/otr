@@ -213,6 +213,51 @@ describe('match statistics processing', () => {
     expect(duelParticipants(match)).toBeUndefined();
   });
 
+  it('shows neutral roster names and scores for rotating opponents', () => {
+    const match = createMatch();
+    match.rosters = [
+      { id: 1, team: Team.NoTeam, roster: [10, 30], score: 6 },
+      { id: 2, team: Team.NoTeam, roster: [20, 40], score: 7 },
+    ];
+    match.winRecord = {
+      ...match.winRecord!,
+      winnerTeam: Team.NoTeam,
+      loserTeam: Team.NoTeam,
+      winnerRoster: [20, 40],
+      loserRoster: [10, 30],
+    };
+    const stats = processMatchStatistics(match, match.players);
+    expect(stats.map((s) => s.side)).toEqual(['Team 1', 'Team 2']);
+    expect(calculateHighlightStats(stats, match)[0]).toMatchObject({
+      value: '7–6',
+      sublabel: 'Team 2 wins',
+    });
+    const pair = duelParticipants(match)!;
+    expect(pair.map((p) => p.name)).toEqual(['Team 1', 'Team 2']);
+    const games = [
+      {
+        verificationStatus: VerificationStatus.Verified,
+        scores: [
+          {
+            playerId: 30,
+            score: 3000,
+            team: Team.NoTeam,
+            verificationStatus: VerificationStatus.Verified,
+          },
+          {
+            playerId: 20,
+            score: 2000,
+            team: Team.NoTeam,
+            verificationStatus: VerificationStatus.Verified,
+          },
+        ],
+      },
+    ] as Game[];
+    expect(
+      buildTeamScoreChartData(games, [pair[0].ids!, pair[1].ids!])
+    ).toMatchObject([{ firstScore: 3000, secondScore: 2000, winner: 'first' }]);
+  });
+
   it('does not invent a winner when no usable win record exists', () => {
     const match = createMatch();
     match.winRecord = null;

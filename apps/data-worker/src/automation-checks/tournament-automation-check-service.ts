@@ -110,6 +110,7 @@ type MatchRosterRow = {
 };
 
 type MatchRow = {
+  rosterResolution?: AutomationMatch['rosterResolution'];
   id: number;
   name: string;
   startTime: string | null;
@@ -219,6 +220,7 @@ export class TournamentAutomationCheckService {
         matches: {
           columns: {
             id: true,
+            rosterResolution: true,
             name: true,
             startTime: true,
             endTime: true,
@@ -623,6 +625,7 @@ const mapTournament = (row: TournamentRow): AutomationTournament => ({
 });
 
 const mapMatch = (match: MatchRow): AutomationMatch => ({
+  rosterResolution: match.rosterResolution,
   id: match.id,
   name: match.name,
   startTime: match.startTime,

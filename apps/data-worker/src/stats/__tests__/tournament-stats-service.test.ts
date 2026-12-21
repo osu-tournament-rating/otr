@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, it } from 'bun:test';
 import { TournamentStatsCalculator } from '../tournament-stats-calculator';
 import { TournamentStatsService } from '../tournament-stats-service';
 import type { StatsCalculationFailure, StatsTournament } from '../types';
@@ -337,7 +337,7 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
       .where(inArray(schema.players.osuId, seedOsuIds));
   };
 
-  beforeAll(removeSeed);
+  beforeEach(removeSeed);
   afterAll(async () => {
     await removeSeed();
     await pool.end();
@@ -362,6 +362,121 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
     playerId,
   });
 
+  it('queues every ambiguous rated match and keeps previous results until all are resolved', async () => {
+    const players = await db
+      .insert(schema.players)
+      .values(seedOsuIds.map((osuId) => ({ osuId, username: 'queue' + osuId })))
+      .returning();
+    const [t] = await db
+      .insert(schema.tournaments)
+      .values({
+        name: SEED_NAME,
+        abbreviation: 'TSS',
+        forumUrl: 'https://osu.ppy.sh/community/forums/topics/' + SEED_OSU_ID,
+        rankRangeLowerBound: 1,
+        ruleset: Ruleset.Osu,
+        lobbySize: 1,
+        verificationStatus: VerificationStatus.Verified,
+      })
+      .returning();
+    const matches = await db
+      .insert(schema.matches)
+      .values(
+        seedOsuIds.map((osuId) => ({
+          osuId,
+          tournamentId: t!.id,
+          verificationStatus: VerificationStatus.Verified,
+        }))
+      )
+      .returning();
+    const games = await db
+      .insert(schema.games)
+      .values(
+        matches.map((m, i) => ({
+          osuId: seedOsuIds[i]!,
+          ruleset: Ruleset.Osu,
+          scoringType: 3,
+          teamType: TeamType.TeamVs,
+          mods: 0,
+          matchId: m.id,
+          verificationStatus: VerificationStatus.Verified,
+        }))
+      )
+      .returning();
+    await db
+      .insert(schema.gameScores)
+      .values(
+        games.flatMap((g) =>
+          players.map((p) => verifiedScore(g.id, p.id, Team.Blue))
+        )
+      );
+    const ratings = await db
+      .insert(schema.playerRatings)
+      .values(
+        players.map((p) => ({
+          playerId: p.id,
+          ruleset: Ruleset.Osu,
+          rating: 1000,
+          volatility: 100,
+          percentile: 50,
+          globalRank: 1,
+          countryRank: 1,
+        }))
+      )
+      .returning();
+    await db.insert(schema.ratingAdjustments).values(
+      matches.flatMap((m, i) =>
+        ratings.map((r) => ({
+          adjustmentType: RatingAdjustmentType.Match,
+          ruleset: Ruleset.Osu,
+          timestamp: '2026-01-0' + (i + 1) + 'T00:00:00Z',
+          ratingBefore: 1000,
+          ratingAfter: 1010,
+          volatilityBefore: 100,
+          volatilityAfter: 99,
+          playerRatingId: r.id,
+          playerId: r.playerId,
+          matchId: m.id,
+        }))
+      )
+    );
+    await db.insert(schema.matchRosters).values({
+      matchId: matches[0]!.id,
+      team: Team.Red,
+      roster: [players[0]!.id],
+      score: 1,
+    });
+    const service = new TournamentStatsService({
+      db,
+      logger: noopLogger,
+      calculator: new TournamentStatsCalculator(),
+    });
+    const ids = matches.map((m) => m.id);
+    const queued = async () =>
+      db
+        .select({ matchId: schema.matchRosterIssues.matchId })
+        .from(schema.matchRosterIssues)
+        .where(inArray(schema.matchRosterIssues.matchId, ids))
+        .orderBy(schema.matchRosterIssues.matchId);
+    const stored = async () =>
+      db
+        .select()
+        .from(schema.matchRosters)
+        .where(inArray(schema.matchRosters.matchId, ids));
+    const previous = await stored();
+    expect((await service.processTournamentStats(t!.id)).status).toBe('failed');
+    expect(await queued()).toEqual(ids.map((matchId) => ({ matchId })));
+    expect(await stored()).toEqual(previous);
+    await db
+      .update(schema.matches)
+      .set({ rosterResolution: [[players[0]!.id], [players[1]!.id]] })
+      .where(inArray(schema.matches.id, ids));
+    expect((await service.processTournamentStats(t!.id)).status).toBe(
+      'processed'
+    );
+    expect(await queued()).toEqual([]);
+    expect(await stored()).toHaveLength(4);
+  });
   it('clears the rosters and stats left on a match it skips', async () => {
     const [red, blue] = await db
       .insert(schema.players)

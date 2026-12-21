@@ -593,6 +593,45 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
       }),
     ],
   });
+  it('holds an outdated roster even if the remaining players form a simple duel', async () => {
+    const row = mixedRow();
+    row.matches[0]!.rosterResolution = [[1, 3], [2]];
+    const state = await runChecks(row, false);
+    expect(state['matches:2']![0]).toBe(PreRejected);
+    expect(
+      Number(state['matches:2']![1]) &
+        MatchRejectionReason.FailedTeamVsConversion
+    ).toBeTruthy();
+  });
+  it('holds only the unresolved same-color game when the other maps use native teams', async () => {
+    const row = mixedRow();
+    for (const g of row.matches[0]!.games) {
+      g.teamType = TeamType.TeamVs;
+      if (g.id === 201) g.gameScores[0]!.playerId = 3;
+      g.gameScores[0]!.team = g.id === 201 ? Team.Blue : Team.Red;
+      g.gameScores[1]!.team = Team.Blue;
+    }
+    const state = await runChecks(row, false);
+    expect(
+      Number(state['games:201']![1]) &
+        GameRejectionReason.FailedTeamVsConversion
+    ).toBeTruthy();
+    expect(state['matches:2']![0]).toBe(PreRejected);
+    expect(state['games:202']).toEqual([PreVerified, 0]);
+  });
+  it('honors a confirmed roster without clearing independent game rejections', async () => {
+    const row = mixedRow();
+    const m = row.matches[0]!;
+    m.games[0]!.gameScores[0]!.playerId = 3;
+    m.games[1]!.scoringType = ScoringType.Score;
+    m.rosterResolution = [[1, 3], [2]];
+    const state = await runChecks(row, false);
+    expect(state['games:201']).toEqual([PreVerified, 0]);
+    expect(state['games:202']![0]).toBe(PreRejected);
+    expect(state['games:203']).toEqual([PreVerified, 0]);
+    expect(state['matches:2']).toEqual([PreVerified, 0]);
+  });
+
   it('excludes the zero-score referee before resolving two opponents in a mixed match', async () => {
     const row = mixedRow();
     row.matches[0]!.games[0]!.gameScores.push(

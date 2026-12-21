@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useId, useState } from 'react';
 import { toast } from 'sonner';
 
+import { useRosterIssues } from '@/components/matches/useRosterIssues';
 import { Button } from '@/components/kit/controls/Button';
 import { ConfirmDialog } from '@/components/kit/controls/ConfirmDialog';
 import { DialogTemplate } from '@/components/kit/controls/DialogTemplate';
@@ -69,6 +70,8 @@ export default function TournamentMatchesAdminView({
   const session = useSession();
   const router = useRouter();
   const isAdmin = hasAdminScope(session?.scopes);
+  const { data: issues } = useRosterIssues(isAdmin, [tournamentId]);
+  const flagged = new Set(issues?.map((issue) => issue.matchId));
   // Every match is on the client already: a sort only rewrites the address.
   const { state, setState } = useListState(TOURNAMENT_MATCH_PARAMS, {
     shallow: true,
@@ -273,6 +276,13 @@ export default function TournamentMatchesAdminView({
                     : 'Select all'}
                 </span>
               </div>
+              {flagged.size > 0 && (
+                <Button asChild size="sm" variant="outline">
+                  <Link href={`/admin/rosters?tournamentId=${tournamentId}`}>
+                    {formatCountOf(flagged.size, 'roster issue')}
+                  </Link>
+                </Button>
+              )}
               {selectedMatchIds.size > 0 && (
                 <Button
                   variant="destructive"
@@ -287,7 +297,11 @@ export default function TournamentMatchesAdminView({
           )}
 
           <TournamentMatchesLedger
-            matches={matches}
+            matches={
+              flagged.size
+                ? matches.map((m) => ({ ...m, rosterIssue: flagged.has(m.id) }))
+                : matches
+            }
             sort={state.sort}
             selectedMatchIds={isAdmin ? selectedMatchIds : undefined}
             onSelectMatch={isAdmin ? handleSelectMatch : undefined}

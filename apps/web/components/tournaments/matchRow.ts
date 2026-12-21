@@ -28,6 +28,7 @@ export type GameWithNotes = Pick<
 };
 
 export type MatchRow = {
+  rosterIssue?: boolean;
   id: number;
   name: string;
   status: {

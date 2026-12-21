@@ -50,6 +50,7 @@ export interface ProcessedPlayerStats {
   username: string;
   osuId: number;
   team?: TeamColor;
+  side?: string;
   won: boolean;
   gamesWon: number;
   gamesLost: number;
@@ -98,6 +99,7 @@ export function processMatchStatistics(
 
   const playerMap = new Map(players.map((player) => [player.id, player]));
   const playerTeamMap = getRosterTeamMap(match);
+  const sides = neutralGroups(match.rosters);
   const ratingAdjustmentMap = new Map<number, RatingAdjustment>();
 
   for (const adjustment of match.ratingAdjustments ?? []) {
@@ -119,6 +121,7 @@ export function processMatchStatistics(
           username: playerInfo.username,
           osuId: playerInfo.osuId,
           team: playerTeamMap.get(playerStats.playerId),
+          side: sides?.find((s) => s.ids.includes(playerStats.playerId))?.name,
           won: Boolean(
             match.winRecord &&
             !match.winRecord.isTied &&
@@ -188,7 +191,7 @@ function createResultStat(
           : winRecord.winnerTeam === Team.Blue
             ? 'Blue wins'
             : winner
-              ? `${winner.username} wins`
+              ? `${winner.side ?? winner.username} wins`
               : 'Final score',
       icon: 'Swords',
       helpText: winRecord.isTied ? 'Excludes rejected games' : undefined,
@@ -307,11 +310,33 @@ function countedGames(games: MatchDetail['games']) {
     .filter((g) => g.scores.length >= 2);
 }
 
+function neutralGroups(rosters: MatchDetail['rosters']) {
+  if (
+    rosters.length !== 2 ||
+    !rosters.every((r) => r.team === Team.NoTeam && r.roster.length > 0) ||
+    !rosters.some((r) => r.roster.length > 1)
+  )
+    return;
+  const ordered = rosters
+    .map((r) => r.roster)
+    .sort((a, b) => Math.min(...a) - Math.min(...b));
+  const side = (ids: number[], index: number) => ({
+    id: Math.min(...ids),
+    ids,
+    name: `Team ${index}`,
+  });
+  return [side(ordered[0]!, 1), side(ordered[1]!, 2)] as const;
+}
+
+type Participant = { id: number; name: string; ids?: number[] };
+
 /** Use the stored neutral pair when available. Before the first stats
  * run, apply the same opponent check to the verified games. */
 export function duelParticipants(
   match: Pick<MatchDetail, 'rosters' | 'players' | 'games' | 'tournament'>
-) {
+): readonly [Participant, Participant] | undefined {
+  const groups = neutralGroups(match.rosters);
+  if (groups) return groups;
   const ids =
     match.rosters.length === 2 &&
     match.rosters.every((r) => r.team === Team.NoTeam && r.roster.length === 1)

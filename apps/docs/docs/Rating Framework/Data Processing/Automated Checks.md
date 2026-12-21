@@ -50,7 +50,7 @@ Each match is evaluated against the following checks. Warning checks are applied
 
 1. **Unexpected Beatmaps**: If games beyond the first 2 (sorted by start time) have `BeatmapNotPooled` rejection, apply `UnexpectedBeatmapsFound` warning.
 1. **Name Format**: If match name does not match pattern `(Team) vs. (Team)`, apply `UnexpectedNameFormat` warning.
-1. **Roster Integrity**: If players appear on both team rosters across valid games, apply `OverlappingRosters` unless the same two opponents are identified by player ID.
+1. **Roster Integrity**: If players appear on both team rosters across valid games, apply `OverlappingRosters` unless the same two opponents are identified by player ID or an admin has confirmed valid rosters.
 
 ### Rejection Checks
 
@@ -63,7 +63,7 @@ Each match is evaluated against the following checks. Warning checks are applied
 A 1v1 match can include both `HeadToHead` and `TeamVs` games. The worker keeps the mode and score teams of each game. For lazer, the worker reads the mode recorded for each playlist item.
 
 1. Score checks run first. A referee who scored zero receives `ScoreBelowMinimum` and does not count as an opponent.
-1. Each eligible head-to-head game must have two distinct players. The same pair must play throughout the eligible games. The lobby title does not determine either side.
+1. Each eligible head-to-head game must have two distinct players. If players rotate, an admin can [[Data Verification#Resolving 1v1 rosters|confirm the teams]]. Each player must belong to one side and face a player on the other side. The lobby title does not determine either side.
 1. When the pair is clear, a change of team colors does not change the opponents. A head-to-head game can also establish that two players on the same color in another game were opponents.
 1. If the pairing is ambiguous, the affected games and match receive “Unresolved 1v1 opponents” (`FailedTeamVsConversion`) and are `PreRejected`. Normal checks preserve existing `Verified` and `Rejected` decisions.
 

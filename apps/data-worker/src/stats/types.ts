@@ -1,3 +1,4 @@
+import type { RosterSides } from '@otr/core/osu/roster';
 import type {
   Ruleset,
   Team,
@@ -13,6 +14,7 @@ export interface StatsTournament {
 }
 
 export interface StatsMatch {
+  rosterResolution?: RosterSides | null;
   id: number;
   verificationStatus: VerificationStatus;
   games: StatsGame[];
@@ -124,6 +126,7 @@ export interface MatchProcessingResult {
 }
 
 export interface StatsCalculationFailure {
+  unresolvedMatchIds?: number[];
   success: false;
   errorMessage: string;
 }

@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Trophy,
   Upload,
+  Users,
 } from 'lucide-react';
 
 import type { KitIcon } from '@/lib/kit/layout/icon';
@@ -137,6 +138,12 @@ export function getNavEntries({
           href: '/admin/jobs',
           icon: ListChecks,
           testId: 'nav-admin-jobs',
+        },
+        {
+          title: 'Roster issues',
+          href: '/admin/rosters',
+          icon: Users,
+          testId: 'nav-admin-rosters',
         },
       ],
     });
