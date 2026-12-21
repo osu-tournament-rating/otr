@@ -14,23 +14,39 @@ function auditHistory(kind: 'game' | 'score') {
         ['osu_id', 'osuId'],
       ]
     : [['team'], ['game_id', 'gameId'], ['player_id', 'playerId']];
-  const change = (keys: string[], side: 'originalValue' | 'newValue') => {
+  const change = (
+    keys: string[],
+    side: 'originalValue' | 'newValue',
+    audit: 'a' | 'move' = 'a'
+  ) => {
     const legacy = side === 'newValue' ? 'NewValue' : 'OriginalValue';
     return (
       'coalesce(' +
       keys
         .flatMap((k) =>
-          [side, legacy].map((v) => "a.changes#>>'{" + k + ',' + v + "}'")
+          [side, legacy].map(
+            (v) => audit + ".changes#>>'{" + k + ',' + v + "}'"
+          )
         )
         .join(',') +
       ')'
     );
   };
+  // A merge clears the deleted child's reference_id. Its reference_id_lock
+  // survives. Older moves may be recorded only on the game, so also check
+  // the original match IDs from its move audits.
   const fetched = game
-    ? `EXISTS(SELECT FROM match_audits ma WHERE ma.reference_id=g.match_id
+    ? `EXISTS(SELECT FROM match_audits ma
+    WHERE ma.reference_id_lock=ANY(ARRAY(
+      SELECT g.match_id
+      UNION ALL SELECT mm.merged_match_id FROM match_merges mm WHERE mm.match_id=g.match_id
+      UNION ALL SELECT ${change(link!, 'originalValue', 'move')}::int
+        FROM game_audits move WHERE move.reference_id=g.id AND move.action_type=1
+        AND move.changes ?| ARRAY['match_id','matchId']
+    ))
     AND ma.action_type=1 AND (ma.event_id=a.event_id OR ma.created=a.created)
-    AND coalesce(ma.changes#>>'{data_fetch_status,newValue}',ma.changes#>>'{dataFetchStatus,newValue}',
-      ma.changes#>>'{dataFetchStatus,NewValue}')='${DataFetchStatus.Fetched}')`
+    AND coalesce(ma.changes#>>'{data_fetch_status,newValue}',ma.changes#>>'{data_fetch_status,NewValue}',
+      ma.changes#>>'{dataFetchStatus,newValue}',ma.changes#>>'{dataFetchStatus,NewValue}')='${DataFetchStatus.Fetched}')`
     : 'false';
   return `coalesce((SELECT json_agg(json_build_object(
     'fetched',${fetched},

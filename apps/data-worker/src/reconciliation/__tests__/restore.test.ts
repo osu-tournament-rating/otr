@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { Pool, type PoolClient } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq, inArray, sql } from 'drizzle-orm';
+import { dbSchema, mergeMatchesInto } from '@otr/core/db';
 import * as schema from '@otr/core/db/schema';
 import { Team, TeamType, VerificationStatus } from '@otr/core/osu';
 import { SourceCache } from '../source-cache';
@@ -281,7 +282,7 @@ describe.skipIf(!testDatabaseUrl)('native mode restoration', () => {
     });
     expect(await run(summary.hash)).toMatchObject({ games: 0, skipped: 1 });
   });
-  it('refuses an otherwise convincing conversion written during an osu! refetch', async () => {
+  const addRefetchedGame = async (sourceMatch: number) => {
     await db.transaction(async (tx) => {
       await tx.execute(
         sql`SELECT set_config('otr.converting_duels','on',true)`
@@ -289,11 +290,11 @@ describe.skipIf(!testDatabaseUrl)('native mode restoration', () => {
       await tx
         .update(schema.matches)
         .set({ dataFetchStatus: 2 })
-        .where(eq(schema.matches.id, match));
+        .where(eq(schema.matches.id, sourceMatch));
       const [g] = await tx
         .insert(schema.games)
         .values({
-          matchId: match,
+          matchId: sourceMatch,
           osuId: base + 10,
           scoringType: 3,
           mods: 0,
@@ -313,10 +314,60 @@ describe.skipIf(!testDatabaseUrl)('native mode restoration', () => {
         sql`UPDATE game_scores SET team=placement WHERE game_id=${g!.id}`
       );
     });
+  };
+  it('refuses an otherwise convincing conversion written during an osu! refetch', async () => {
+    await addRefetchedGame(match);
     const r = await plan(client, cache, path, tournament);
     expect(r.unchanged).toMatchObject({ fetch: 1 });
     expect(r.games).toBe(2);
   });
+  for (const tracked of [true, false]) {
+    it(
+      'retains refetch evidence after ' +
+        (tracked ? 'a match merge' : 'an older game move'),
+      async () => {
+        const [child] = await db
+          .insert(schema.matches)
+          .values({
+            osuId: base + 11,
+            name,
+            tournamentId: tournament,
+            verificationStatus: verified,
+          })
+          .returning();
+        await addRefetchedGame(child!.id);
+        if (tracked) {
+          await drizzle(pool, { schema: dbSchema }).transaction((tx) =>
+            mergeMatchesInto(tx, match, [child!])
+          );
+        } else {
+          // Older mergers have only the game move and the deleted child's audits.
+          await db
+            .update(schema.games)
+            .set({ matchId: match })
+            .where(eq(schema.games.matchId, child!.id));
+          await db
+            .delete(schema.matches)
+            .where(eq(schema.matches.id, child!.id));
+        }
+        const summary = await plan(client, cache, path, tournament);
+        expect(summary.unchanged).toMatchObject({ fetch: 1 });
+        expect(summary.games).toBe(2);
+        await run(summary.hash);
+        expect(
+          (
+            await client.query(
+              'SELECT g.team_type, s.team from games g join game_scores s on s.game_id=g.id where g.match_id=$1 and g.osu_id=$2 order by s.placement',
+              [match, base + 10]
+            )
+          ).rows
+        ).toEqual([
+          { team_type: TeamType.TeamVs, team: Team.Blue },
+          { team_type: TeamType.TeamVs, team: Team.Red },
+        ]);
+      }
+    );
+  }
   it('rejects changed files, and skips a changed match including all its unchanged games', async () => {
     const { hash } = await plan(client, cache, path, tournament);
     const text = await readFile(path, 'utf8');
