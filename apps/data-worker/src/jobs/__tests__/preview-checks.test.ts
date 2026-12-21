@@ -54,9 +54,13 @@ describe.skipIf(!testDatabaseUrl)('preview checks worker', () => {
     let tournamentId: number | undefined;
     try {
       await resetJobTables(db);
+      // Keep this fixture outside the shared tournament identity sequence.
+      // Other queue tests use fixed IDs for jobs with no matching tournament.
       const [t] = await db
         .insert(tournaments)
+        .overridingSystemValue()
         .values({
+          id: 991_314_201,
           name: 'Preview checks test',
           abbreviation: 'Preview',
           ruleset: Ruleset.Osu,
