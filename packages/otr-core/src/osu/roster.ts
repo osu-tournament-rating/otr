@@ -28,7 +28,9 @@ const rosterReasons =
   GameRejectionReason.FailedTeamVsConversion |
   GameRejectionReason.InvalidTeamType;
 
-/** Old imports can have InvalidTeamType from the former converter. */
+/** Old imports can have InvalidTeamType from the former converter.
+ * A pre-rejected game can recover only with one eligible pair. Oversized
+ * verified games still block inference. */
 export function rosterGames<G extends Candidate>(
   games: readonly G[],
   verifiedOnly = false
@@ -52,7 +54,11 @@ export function rosterGames<G extends Candidate>(
       ...g,
       scores: g.scores.filter((s) => active(s.verificationStatus)),
     }))
-    .filter((g) => g.scores.length >= 2);
+    .filter((g) =>
+      g.verificationStatus === VerificationStatus.PreRejected
+        ? g.scores.length === 2
+        : g.scores.length >= 2
+    );
 }
 
 /** Give equivalent assignments one stable representation, including on retries. */

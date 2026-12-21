@@ -635,6 +635,29 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
     expect(state['matches:2']).toEqual([PreVerified, 0]);
   });
 
+  it('ignores an oversized TeamVs game while rescuing a miscolored pair in a duel', async () => {
+    const row = mixedRow();
+    const games = row.matches[0]!.games;
+    for (const game of games) {
+      game.teamType = TeamType.HeadToHead;
+      for (const score of game.gameScores) score.team = Team.NoTeam;
+    }
+    games.push(
+      gameRow({ id: 205, matchId: 2, gameScores: lineup(205).slice(0, 2) }),
+      gameRow({ id: 206, matchId: 2 })
+    );
+
+    expect(await runChecks(row, false)).toMatchObject({
+      'matches:2': [PreVerified, 0],
+      'games:201': [PreVerified, 0],
+      'games:202': [PreVerified, 0],
+      'games:203': [PreVerified, 0],
+      'games:204': [PreVerified, 0],
+      'games:205': [PreVerified, 0],
+      'games:206': [PreRejected, GameRejectionReason.LobbySizeMismatch],
+    });
+  });
+
   it('excludes the zero-score referee before resolving two opponents in a mixed match', async () => {
     const row = mixedRow();
     row.matches[0]!.games[0]!.gameScores.push(
