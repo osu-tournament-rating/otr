@@ -267,9 +267,33 @@ const PositiveIntSchema = z.number().int().positive();
 const BitmaskEnumValueSchema = z.number().int().min(0);
 const NonNegativeIntSchema = z.number().int().min(0);
 
+export const RefetchExclusionSchema = z.object({
+  osuGameId: PositiveIntSchema,
+  playerId: PositiveIntSchema.nullable(),
+  auditId: PositiveIntSchema.nullable(),
+});
+export type RefetchExclusion = z.infer<typeof RefetchExclusionSchema>;
+
+export const CorrectionKeySchema = z.object({
+  field: z.string().regex(/^[a-z_]+$/),
+  auditId: PositiveIntSchema.nullable(),
+  sourceId: PositiveIntSchema.nullable(),
+  source: z.string().nullable(),
+  current: z.string(),
+});
+export type CorrectionKey = z.infer<typeof CorrectionKeySchema>;
+export const CorrectableObjectSchema = z.enum([
+  'matches',
+  'games',
+  'game_scores',
+]);
+export type CorrectableObject = z.infer<typeof CorrectableObjectSchema>;
+
 /** A save names only the fields the admin edited; the rest stay as stored. */
 export const MatchAdminUpdateInputSchema = z
   .object({
+    restorePlays: z.array(RefetchExclusionSchema),
+    clearModifications: z.array(CorrectionKeySchema).max(20),
     id: PositiveIntSchema,
     name: z.string().min(1),
     verificationStatus: VerificationStatusSchema,
@@ -300,6 +324,7 @@ export const MatchAdminMergeResponseSchema = z.object({
 /** A save names only the fields the admin edited; the rest stay as stored. */
 export const GameAdminUpdateInputSchema = z
   .object({
+    clearModifications: z.array(CorrectionKeySchema).max(20),
     id: PositiveIntSchema,
     ruleset: RulesetSchema,
     scoringType: ScoringTypeSchema,
@@ -347,6 +372,7 @@ export const GameAdminPreviewSchema = z.object({
 /** A save names only the fields the admin edited; the rest stay as stored. */
 export const GameScoreAdminUpdateInputSchema = z
   .object({
+    clearModifications: z.array(CorrectionKeySchema).max(20),
     id: PositiveIntSchema,
     scoreOverride: NonNegativeIntSchema.nullable(),
     placement: NonNegativeIntSchema,

@@ -36,9 +36,10 @@ const sourceTables = {
   [AuditEntityType.Beatmap]: schema.beatmaps,
 } as const;
 
-// Written by the beatmap admin procedure, not by a column-diffing trigger.
+// Additional fields written by admin procedures.
 const SYNTHETIC_AUDIT_FIELDS: Partial<Record<AuditEntityType, string[]>> = {
   [AuditEntityType.Beatmap]: ['creators'],
+  [AuditEntityType.Match]: ['excludedPlays'],
 };
 
 describe('AUDIT_FIELDS', () => {
@@ -112,6 +113,19 @@ describe('AUDIT_FIELDS', () => {
 });
 
 describe('formatAuditValue', () => {
+  it('names restored games and individual scores without exposing raw audit records', () => {
+    const plays = [
+      { osuGameId: 123456, playerId: null, auditId: 12 },
+      { osuGameId: 234567, playerId: 4321, auditId: null },
+    ];
+    expect(
+      formatAuditValue(AuditEntityType.Match, 'excludedPlays', plays).text
+    ).toBe('osu! game #123456, osu! game #234567 · Score for player #4321');
+    expect(
+      formatAuditValue(AuditEntityType.Match, 'excludedPlays', null).text
+    ).toBe('Restore on next refetch');
+  });
+
   const format = (
     entityType: AuditEntityType,
     field: string,

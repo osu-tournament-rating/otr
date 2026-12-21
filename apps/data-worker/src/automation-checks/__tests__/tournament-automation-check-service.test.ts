@@ -48,6 +48,9 @@ class UpdateBuilder {
 }
 
 class StubTransaction {
+  // The conversion marker is transaction-local in PostgreSQL.
+  async execute(_query: SQL) {}
+
   public updates: Array<{
     table: string;
     id?: number;

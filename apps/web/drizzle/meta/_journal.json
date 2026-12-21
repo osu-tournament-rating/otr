@@ -351,6 +351,13 @@
       "when": 1797781888372,
       "tag": "0049_object_modifications",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797807729574,
+      "tag": "0050_refetch_protection",
+      "breakpoints": true
     }
   ]
 }

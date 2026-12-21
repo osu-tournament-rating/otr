@@ -400,6 +400,129 @@ test.describe('Match Detail Page', () => {
       await item.click();
     }
 
+    for (const { kind, menu, field } of [
+      { kind: 'match', menu: 'match-admin-menu', field: 'Name' },
+      { kind: 'game', menu: 'game-actions', field: 'Scoring type' },
+      { kind: 'score', menu: 'score-actions', field: 'Team' },
+    ]) {
+      test(`reset and discard restore the saved ${kind} values`, async ({
+        page,
+      }) => {
+        await page.goto(ROUTES.match(TEST_MATCH_ID));
+        const trigger = page
+          .getByTestId(menu)
+          .filter({ visible: true })
+          .first();
+        await waitForHydration(trigger);
+        const open = () => chooseMenuItem(page, trigger, `Edit ${kind}`);
+        await open();
+        const dialog = page.getByRole('dialog', { name: `Edit ${kind}` });
+        const control = dialog.getByRole(
+          kind === 'match' ? 'textbox' : 'combobox',
+          { name: field, exact: true }
+        );
+        const initial =
+          kind === 'match'
+            ? await control.inputValue()
+            : await control.innerText();
+        async function change() {
+          if (kind === 'match') await control.fill(initial + ' edited');
+          else {
+            await control.click();
+            await page.getByRole('option', { selected: false }).first().click();
+          }
+          await expect(
+            dialog.getByRole('button', { name: 'Reset' })
+          ).toBeEnabled();
+        }
+        async function checkSaved() {
+          if (kind === 'match') await expect(control).toHaveValue(initial);
+          else await expect(control).toHaveText(initial);
+          await expect(
+            dialog.getByRole('button', { name: 'Save changes' })
+          ).toBeDisabled();
+        }
+        await change();
+        await dialog.getByRole('button', { name: 'Reset' }).click();
+        await checkSaved();
+        await change();
+        await page.keyboard.press('Escape');
+        const confirm = page.getByRole('alertdialog', {
+          name: 'Discard your changes?',
+        });
+        await confirm.getByRole('button', { name: 'Keep editing' }).click();
+        await expect(
+          dialog.getByRole('button', { name: 'Reset' })
+        ).toBeEnabled();
+        await page.keyboard.press('Escape');
+        await confirm.getByRole('button', { name: 'Discard changes' }).click();
+        await expect(dialog).toBeHidden();
+        await open();
+        await checkSaved();
+      });
+    }
+
+    test('score help opens on hover and keyboard focus without changing the form', async ({
+      page,
+    }) => {
+      await page.goto(ROUTES.match(TEST_MATCH_ID));
+      await chooseMenuItem(
+        page,
+        page.getByTestId('score-actions').filter({ visible: true }).first(),
+        'Edit score'
+      );
+      const dialog = page.getByRole('dialog', { name: 'Edit score' });
+      const help = (field: string) =>
+        dialog.getByRole('button', { name: `About ${field}` });
+      const tip = page.getByRole('tooltip');
+      await expect(help('raw score')).toBeVisible();
+      await expect(dialog).not.toContainText('The total osu! reported');
+      await help('raw score').hover();
+      await expect(tip).toContainText('The total osu! reported');
+      // Cross the gap between triggers so the previous tooltip sees
+      // the pointer leave its hover area.
+      async function moveTo(target: Locator) {
+        const box = await target.boundingBox();
+        expect(box).not.toBeNull();
+        await page.mouse.move(
+          box!.x + box!.width / 2,
+          box!.y + box!.height / 2,
+          { steps: 12 }
+        );
+      }
+      await moveTo(help('adjusted score'));
+      await expect(tip).toHaveCount(1);
+      await expect(tip).toContainText('mod multipliers');
+      await moveTo(dialog.getByText('Edit score', { exact: true }));
+      await expect(tip).toHaveCount(0);
+      const override = dialog.getByRole('spinbutton', {
+        name: 'Score override',
+      });
+      await override.focus();
+      await page.keyboard.press('Shift+Tab');
+      await expect(help('score override')).toBeFocused();
+      const fallback =
+        (await dialog
+          .getByLabel('Adjusted score', { exact: true })
+          .inputValue()) ||
+        (await dialog.getByLabel('Raw score', { exact: true }).inputValue());
+      if ((await override.inputValue()) === '') {
+        await expect(tip).toContainText(fallback);
+      } else {
+        await expect(tip).toContainText('in place of');
+      }
+      await expect(
+        dialog.getByRole('button', { name: 'Save changes' })
+      ).toBeDisabled();
+      await override.fill('123456');
+      await help('score override').hover();
+      await expect(tip).toContainText('in place of');
+      await override.fill('');
+      await moveTo(override);
+      await moveTo(help('score override'));
+      await expect(tip).toContainText(fallback);
+    });
+
     test('the note step of a sensitive score edit labels its field', async ({
       page,
     }) => {

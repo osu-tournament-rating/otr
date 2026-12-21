@@ -194,6 +194,29 @@ describe('MatchAutomationChecks', () => {
     );
   });
 
+  it('does not convert a game with a protected team decision after a refetch', () => {
+    const game = {
+      ...createGame({
+        teamType: TeamType.HeadToHead,
+        scores: [
+          createScore({ team: Team.Blue, playerId: 1 }),
+          createScore({ team: Team.NoTeam, playerId: 2 }),
+        ],
+      }),
+      protectedTeams: true,
+    };
+    const match = createMatch({ games: [game] });
+    checker.performHeadToHeadConversion(
+      match,
+      createTournament({ matches: [match], lobbySize: 1 })
+    );
+    expect(game.teamType).toBe(TeamType.HeadToHead);
+    expect(game.scores.map((score) => score.team)).toEqual([
+      Team.Blue,
+      Team.NoTeam,
+    ]);
+  });
+
   it('converts eligible HeadToHead games to TeamVs', () => {
     const scoresGame1 = [
       createScore({ team: Team.NoTeam, playerId: 1 }),

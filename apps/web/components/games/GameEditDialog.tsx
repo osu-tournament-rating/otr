@@ -1,5 +1,9 @@
 'use client';
 
+import {
+  useCorrections,
+  useEditorClose,
+} from '@/components/admin-forms/useCorrections';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   GameRejectionReason,
@@ -74,6 +78,7 @@ export default function GameEditDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const router = useRouter();
+  const corrections = useCorrections('games', game.id, open);
   const [pendingValues, setPendingValues] = useState<GameEditValues | null>(
     null
   );
@@ -106,6 +111,18 @@ export default function GameEditDialog({
     mode: 'all',
   });
 
+  const resetEdits = () => {
+    form.reset(defaults, { keepDirtyValues: false });
+    corrections.reset();
+    setPendingValues(null);
+  };
+  const editor = useEditorClose({
+    dirty: form.formState.isDirty || corrections.dirty,
+    saving: form.formState.isSubmitting || savingChoice !== null,
+    reset: resetEdits,
+    onOpenChange,
+  });
+
   async function submit(
     values: GameEditValues,
     children?: VerificationChildrenChoice
@@ -115,6 +132,9 @@ export default function GameEditDialog({
     try {
       await orpc.games.admin.update({
         id: game.id,
+        clearModifications: corrections.choices.length
+          ? corrections.choices
+          : undefined,
         ruleset: edited.ruleset,
         scoringType: edited.scoringType,
         teamType: edited.teamType,
@@ -126,7 +146,8 @@ export default function GameEditDialog({
         children,
       });
 
-      form.reset(values);
+      corrections.reset();
+      form.reset(values, { keepDirtyValues: false });
       saveToast();
       setPendingValues(null);
       onOpenChange(false);
@@ -165,10 +186,7 @@ export default function GameEditDialog({
     <Form {...form}>
       <DialogTemplate
         open={open}
-        onOpenChange={(next) => {
-          if (!next) setPendingValues(null);
-          onOpenChange(next);
-        }}
+        onOpenChange={editor.onOpenChange}
         size="lg"
         title={choosing ? VERIFY_CHILDREN_TITLE : 'Edit game'}
         description={
@@ -190,9 +208,10 @@ export default function GameEditDialog({
             <>
               <Button
                 variant="outline"
-                onClick={() => form.reset()}
+                onClick={resetEdits}
                 disabled={
-                  !form.formState.isDirty || form.formState.isSubmitting
+                  (!form.formState.isDirty && !corrections.dirty) ||
+                  form.formState.isSubmitting
                 }
               >
                 Reset
@@ -200,7 +219,10 @@ export default function GameEditDialog({
               <Button
                 type="submit"
                 pending={form.formState.isSubmitting}
-                disabled={!form.formState.isValid || !form.formState.isDirty}
+                disabled={
+                  !form.formState.isValid ||
+                  (!form.formState.isDirty && !corrections.dirty)
+                }
               >
                 Save changes
               </Button>
@@ -215,6 +237,7 @@ export default function GameEditDialog({
           />
         ) : (
           <>
+            {corrections.controls}
             <div className="grid gap-4 sm:grid-cols-3">
               <FormField
                 control={form.control}
@@ -396,6 +419,7 @@ export default function GameEditDialog({
           </>
         )}
       </DialogTemplate>
+      {editor.confirmation}
     </Form>
   );
 }

@@ -126,6 +126,7 @@ function normalizeChangeValue(value: unknown): unknown {
   const result: Record<string, unknown> = {};
 
   for (const [key, v] of Object.entries(obj)) {
+    if (key === 'newSource' || key === 'originalSource') continue;
     const lowerKey = key.replaceAll('_', '').toLowerCase();
     if (lowerKey === 'originalvalue') {
       result['originalValue'] = v;
@@ -163,7 +164,10 @@ export function camelizeChangesKeys(
         originalValue?: unknown;
         newValue?: unknown;
       };
-      if (valuesAreEqual(originalValue, newValue)) {
+      if (
+        !('modification' in normalizedValue) &&
+        valuesAreEqual(originalValue, newValue)
+      ) {
         continue;
       }
     }
@@ -821,7 +825,7 @@ export function buildFieldChangeConditions(
             ${changesExpr}->${snakeName}->>'originalValue'
           )
         )`;
-    return sql`(${hasKey} AND ${valueCheck})`;
+    return sql`(${hasKey} AND (${valueCheck} OR COALESCE(${changesExpr}->${name},${changesExpr}->${snakeName}) ? 'modification'))`;
   });
 }
 

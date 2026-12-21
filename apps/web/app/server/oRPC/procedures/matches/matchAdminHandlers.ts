@@ -1,3 +1,5 @@
+import { restorePlays } from './refetchExclusions';
+import { clearCorrections } from '../shared/corrections';
 import { ORPCError } from '@orpc/server';
 import { eq, inArray, sql } from 'drizzle-orm';
 
@@ -102,6 +104,9 @@ export async function updateMatchAdminHandler({
         ? MatchWarningFlags.None
         : input.warningFlags;
 
+      if (input.restorePlays?.length)
+        await restorePlays(tx, input.id, adminUserId, input.restorePlays);
+      await clearCorrections(tx, 'matches', input);
       await tx
         .update(schema.matches)
         .set({
@@ -115,6 +120,8 @@ export async function updateMatchAdminHandler({
           updated: NOW,
         })
         .where(eq(schema.matches.id, input.id));
+      if (input.clearModifications?.length)
+        await tx.execute(sql`select set_config('otr.restore_fields','',true)`);
 
       if (input.verificationStatus === VerificationStatus.Verified) {
         if (input.children === 'set') {

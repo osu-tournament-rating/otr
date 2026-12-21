@@ -1,6 +1,7 @@
 'use client';
 
 import { ChevronDown } from 'lucide-react';
+import { Fragment } from 'react';
 import type * as React from 'react';
 import { AuditEntityType, VerificationStatus } from '@otr/core/osu';
 
@@ -212,21 +213,41 @@ export function AuditChanges({
   className,
 }: {
   entityType: AuditEntityType;
-  changes: Record<string, { originalValue: unknown; newValue: unknown }>;
+  changes: Record<
+    string,
+    { originalValue: unknown; newValue: unknown; modification?: string }
+  >;
   users?: ReferencedUsers;
   className?: string;
 }) {
   return (
     <AuditChangeList data-testid="audit-diff" className={className}>
       {Object.entries(changes).map(([field, change]) => (
-        <AuditFieldChange
-          key={field}
-          entityType={entityType}
-          field={field}
-          change={change}
-          users={users}
-          renderValue={renderStatusValue}
-        />
+        <Fragment key={field}>
+          <AuditFieldChange
+            entityType={entityType}
+            field={field}
+            change={change}
+            users={users}
+            renderValue={renderStatusValue}
+          />
+          {change.modification && (
+            <div className="text-xs text-muted-foreground sm:pl-[10.75rem]">
+              <dt className="sr-only">Action</dt>
+              <dd>
+                {change.modification === 'refresh'
+                  ? 'Source value updated'
+                  : change.modification === 'clear'
+                    ? 'Correction cleared'
+                    : change.modification === 'preserve'
+                      ? 'Stored value retained'
+                      : change.modification === 'conversion'
+                        ? '1v1 teams assigned automatically'
+                        : 'Correction saved'}
+              </dd>
+            </div>
+          )}
+        </Fragment>
       ))}
     </AuditChangeList>
   );
