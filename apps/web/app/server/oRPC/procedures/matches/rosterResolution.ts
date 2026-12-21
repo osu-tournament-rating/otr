@@ -14,6 +14,7 @@ import {
 } from 'drizzle-orm';
 
 import { withAdminEdit } from '@otr/core/db';
+import { syncAutomaticRosterIssues } from '@otr/core/db/roster-issues';
 import * as schema from '@otr/core/db/schema';
 import { enqueueJob, JobQueue } from '@otr/core/jobs';
 import {
@@ -207,7 +208,10 @@ function activeSeries(scope: Scope, verifiedOnly: boolean) {
 
 /** The roster page never lists a registered substitute who did not play. */
 export async function tournamentRosters(db: Reader, id: number) {
-  const scope = await readEvidence(db, id);
+  const [scope, issues] = await Promise.all([
+    readEvidence(db, id),
+    rosterIssues(db, [id]),
+  ]);
   const { t, revision } = scope;
   const verifiedOnly = t.status === VerificationStatus.Verified;
   const active = activeSeries(scope, verifiedOnly);
@@ -219,6 +223,13 @@ export async function tournamentRosters(db: Reader, id: number) {
     )
   );
   const solved = inferTournament(active, t.maximum);
+  // A proposed split is not a resolution while the queue still asks for
+  // confirmation. Count queued matches even when they have no usable pairs.
+  const held = new Set(
+    issues
+      .filter((m) => !verifiedOnly || m.status === VerificationStatus.Verified)
+      .map((m) => m.matchId)
+  );
   const groups = solved.groups.map((group) =>
     group.map((id) => ({ id, username: names.get(id) ?? null }))
   );
@@ -230,8 +241,9 @@ export async function tournamentRosters(db: Reader, id: number) {
     verifiedOnly,
     locked: t.status === VerificationStatus.Rejected,
     activePlayers: names.size,
-    series: active.length,
-    resolved: [...solved.matches.values()].filter((s) => s.sides).length,
+    series: new Set([...solved.matches.keys(), ...held]).size,
+    resolved: [...solved.matches].filter(([id, s]) => s.sides && !held.has(id))
+      .length,
     groups,
   };
 }
@@ -325,6 +337,16 @@ export async function saveRosterLimit(
           .set({ maxRosterSize: maximum, updated: sql`CURRENT_TIMESTAMP` })
           .where(eq(tournaments.id, input.tournamentId))
     );
+    // Reflect a changed limit immediately, before the statistics job runs.
+    if (scope.t.status === VerificationStatus.Verified) {
+      const verified = activeSeries(scope, true);
+      const { matches } = inferTournament(verified, maximum);
+      await syncAutomaticRosterIssues(
+        tx,
+        [...matches.keys()],
+        [...matches].filter(([, r]) => !r.sides).map(([id]) => id)
+      );
+    }
     await refreshRosters(tx, scope, context, adminUserId);
     return { changed: true };
   });

@@ -1,3 +1,4 @@
+import { syncAutomaticRosterIssues } from '@otr/core/db/roster-issues';
 import { and, eq, inArray } from 'drizzle-orm';
 import { Ruleset, Team, TeamType, VerificationStatus } from '@otr/core/osu';
 
@@ -374,25 +375,7 @@ export class TournamentStatsService {
     )
       throw new Error('Scores changed while calculating tournament statistics');
 
-    const held = new Set(unresolved);
-    const settled = matchIds.filter((id) => !held.has(id));
-    if (settled.length)
-      await tx
-        .delete(schema.matchRosterIssues)
-        .where(
-          and(
-            inArray(schema.matchRosterIssues.matchId, settled),
-            inArray(schema.matchRosterIssues.reason, [
-              'statistics',
-              'restoration',
-            ])
-          )
-        );
-    if (held.size)
-      await tx
-        .insert(schema.matchRosterIssues)
-        .values([...held].map((matchId) => ({ matchId, reason: 'statistics' })))
-        .onConflictDoNothing();
+    await syncAutomaticRosterIssues(tx, matchIds, unresolved);
   }
 
   private async persistCalculationResults(

@@ -144,6 +144,44 @@ describe.skipIf(!testDatabaseUrl)('roster resolution', () => {
     revision: (await review()).revision,
     sides: sides(),
   });
+  it('counts a match as resolved only after its queued decision is released', async () => {
+    expect(await tournamentRosters(db, tid)).toMatchObject({
+      series: 1,
+      resolved: 0,
+    });
+    await saveRoster(context(), await input());
+    expect((await tournamentRosters(db, tid)).resolved).toBe(1);
+    await saveRoster(context(), { ...(await input()), sides: null });
+    expect((await tournamentRosters(db, tid)).resolved).toBe(0);
+  });
+
+  it('updates verified roster issues with the limit and retains explicit holds', async () => {
+    const change = async (maximum: number | null) =>
+      saveRosterLimit(context(), {
+        tournamentId: tid,
+        maximum,
+        revision: (await tournamentRosters(db, tid)).revision,
+      });
+    await change(2);
+    expect(await rosterIssues(db, [tid])).toEqual([]);
+    await change(1);
+    expect(await rosterIssues(db, [tid])).toMatchObject([
+      {
+        matchId: mid,
+        status: VerificationStatus.Verified,
+        reason: 'statistics',
+      },
+    ]);
+    await change(null);
+    expect(await rosterIssues(db, [tid])).toEqual([]);
+    await saveRoster(context(), await input());
+    await saveRoster(context(), { ...(await input()), sides: null });
+    await change(2);
+    expect(await rosterIssues(db, [tid])).toMatchObject([
+      { matchId: mid, reason: 'cleared' },
+    ]);
+  });
+
   it('audits a documented roster limit, queues statistics and rejects stale limits and oversized sides', async () => {
     const previous = await tournamentRosters(db, tid);
     expect(previous.maximum).toBeNull();
