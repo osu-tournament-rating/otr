@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { eq, inArray, like, sql } from 'drizzle-orm';
+import { and, eq, inArray, like, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import type { API } from 'osu-api-v2-js';
@@ -9,6 +9,7 @@ import { dbSchema, withAdminEdit, withAuditUserId } from '@otr/core/db';
 import { DataFetchStatus } from '@otr/core/db/data-fetch-status';
 import * as schema from '@otr/core/db/schema';
 import {
+  AuditActionType,
   GameRejectionReason,
   Mods,
   Ruleset,
@@ -641,7 +642,7 @@ describe.skipIf(!url)('MatchFetchService fetching a stable match', () => {
     );
   };
 
-  it('keeps new 1v1 conversions after verification and repeated refetches', async () => {
+  const convertedMatch = async () => {
     const {
       TournamentAutomationCheckService,
       GameAutomationChecks,
@@ -704,13 +705,91 @@ describe.skipIf(!url)('MatchFetchService fetching a stable match', () => {
       .update(schema.matches)
       .set({ verificationStatus: VerificationStatus.Verified })
       .where(eq(schema.matches.id, matchId));
+    return {
+      fetch,
+      teams,
+      assigned,
+      runChecks: () => checks.processAutomationChecks(match!.tournamentId),
+    };
+  };
+
+  it('keeps new 1v1 conversions after verification and repeated refetches', async () => {
+    const { fetch, teams, assigned, runChecks } = await convertedMatch();
     await fetch();
     await fetch();
-    await checks.processAutomationChecks(match!.tournamentId);
+    await runChecks();
     expect((await storedGames()).map((g) => g.teamType)).toEqual(
       Array(3).fill(TeamType.TeamVs)
     );
     expect(await teams()).toEqual(assigned);
+  });
+
+  it('restores the original converted team when an excluded score returns', async () => {
+    const { fetch, teams, assigned, runChecks } = await convertedMatch();
+    const [game] = await db
+      .select()
+      .from(schema.games)
+      .where(eq(schema.games.matchId, matchId))
+      .orderBy(schema.games.osuId);
+    const [score] = await db
+      .select()
+      .from(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, game!.id))
+      .orderBy(schema.gameScores.id);
+    await db.transaction((tx) =>
+      withAuditUserId(tx, 42, () =>
+        tx.delete(schema.gameScores).where(eq(schema.gameScores.id, score!.id))
+      )
+    );
+    await fetch();
+    expect(await teams()).toHaveLength(5);
+    // The editor releases the exclusion and links the deletion on the match audit.
+    await db.transaction(async (tx) => {
+      const released = await tx
+        .delete(schema.removedScores)
+        .where(eq(schema.removedScores.matchId, matchId))
+        .returning({
+          osuGameId: schema.removedScores.osuGameId,
+          playerId: schema.removedScores.playerId,
+          auditId: schema.removedScores.auditId,
+        });
+      expect(released).toHaveLength(1);
+      await tx.insert(schema.matchAudits).values({
+        referenceId: matchId,
+        referenceIdLock: matchId,
+        actionUserId: 42,
+        actionType: AuditActionType.Updated,
+        changes: {
+          excluded_plays: { originalValue: released, newValue: null },
+        },
+      });
+    });
+    await fetch();
+    await runChecks();
+    expect(await teams()).toEqual(assigned);
+    await fetch();
+    expect(await teams()).toEqual(assigned);
+    const restored = await db.query.gameScores.findFirst({
+      where: and(
+        eq(schema.gameScores.gameId, game!.id),
+        eq(schema.gameScores.playerId, score!.playerId)
+      ),
+    });
+    expect(restored!.id).not.toBe(score!.id);
+    const source = await db.query.gameScoreSources.findFirst({
+      where: eq(schema.gameScoreSources.objectId, restored!.id),
+    });
+    expect(source?.field).toBe('team');
+    const audit = await db.query.gameScoreAudits.findFirst({
+      where: eq(schema.gameScoreAudits.id, source!.auditId),
+    });
+    expect(audit?.changes).toMatchObject({
+      team: {
+        newValue: score!.team,
+        modification: 'conversion',
+        newSource: { value: Team.NoTeam },
+      },
+    });
   });
 
   it('refreshes unedited fields but keeps corrections linked to the exact audit row', async () => {

@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
+import { AuditActionType, Team, TeamType } from '@otr/core/osu';
 import { legacyRefetches } from '@otr/core/db/schema';
 import type { DatabaseClient } from '../../db';
 
@@ -98,7 +99,7 @@ export async function prepareRefetch(
     ])
   );
   const seen = new Set<string>();
-  const lateScores: { gameId: number; playerId: number; osuGameId: number }[] =
+  const addedScores: { gameId: number; playerId: number; osuGameId: number }[] =
     [];
   await tx.execute(sql`SELECT set_config('otr.refetch','on',true),
     set_config('otr.first_comparison',${comparing ? 'on' : 'off'},true)`);
@@ -133,15 +134,16 @@ export async function prepareRefetch(
         throw new Error(
           'Conflicting score sources for a player in a merged game'
         );
-      if (owner === undefined && redirects.has(osuGameId))
-        lateScores.push({ gameId, playerId, osuGameId });
+      if (owner === undefined && targets.has(gameId))
+        addedScores.push({ gameId, playerId, osuGameId });
       seen.add(destination);
       return false;
     },
     async finish() {
       // A newly reported score in a merged play has a creation audit
       // instead of a move. Preserve its source for the next fetch.
-      for (const { gameId, playerId, osuGameId } of lateScores) {
+      for (const { gameId, playerId, osuGameId } of addedScores) {
+        if (!redirects.has(osuGameId)) continue;
         const inserted =
           await tx.execute(sql`INSERT INTO moved_scores(score_id,osu_game_id,audit_id)
           SELECT s.id,${osuGameId},a.id FROM game_scores s JOIN game_score_audits a ON a.reference_id=s.id
@@ -152,6 +154,8 @@ export async function prepareRefetch(
       await tx.execute(
         sql`SELECT set_config('otr.refetch','off',true),set_config('otr.first_comparison','off',true)`
       );
+      if (addedScores.length)
+        await restoreConvertedTeams(tx, matchId, addedScores);
       if (comparing)
         await tx
           .update(legacyRefetches)
@@ -167,3 +171,43 @@ export async function prepareRefetch(
 }
 
 export type Refetch = Awaited<ReturnType<typeof prepareRefetch>>;
+
+/**
+ * A removed score loses its source link when it is deleted. Only a release
+ * for this exact play can supply its previous side. Reuse the conversion
+ * writer so the replacement score also keeps its native value on refetch.
+ */
+async function restoreConvertedTeams(
+  tx: Transaction,
+  matchId: number,
+  addedScores: { gameId: number; playerId: number; osuGameId: number }[]
+) {
+  await tx.execute(sql`SELECT set_config('otr.converting_duels','on',true)`);
+  await tx.execute(sql`
+    WITH restored AS (
+      SELECT DISTINCT ON (s.id) s.id, (deletion.changes #>> '{team,originalValue}')::integer AS team
+      FROM match_audits release
+      CROSS JOIN LATERAL jsonb_to_recordset(release.changes #> '{excluded_plays,originalValue}')
+        AS play("osuGameId" bigint,"playerId" integer,"auditId" integer)
+      JOIN game_score_audits deletion ON deletion.id=play."auditId"
+      JOIN jsonb_to_recordset(${JSON.stringify(addedScores)}::jsonb)
+        AS added("gameId" integer,"playerId" integer,"osuGameId" bigint)
+        ON added."playerId"=play."playerId" AND added."osuGameId"=play."osuGameId"
+      JOIN games g ON g.id=added."gameId" AND g.match_id=${matchId}
+      JOIN game_sources src ON src.object_id=g.id AND src.field='team_type'
+      JOIN game_audits mode ON mode.id=src.audit_id
+      JOIN game_scores s ON s.game_id=g.id AND s.player_id=play."playerId"
+      WHERE release.reference_id=${matchId} AND release.action_type=${AuditActionType.Updated}
+        AND release.changes ? 'excluded_plays'
+        AND deletion.action_type=${AuditActionType.Deleted}
+        AND (deletion.changes #>> '{game_id,originalValue}')::integer=g.id
+        AND (deletion.changes #>> '{player_id,originalValue}')::integer=s.player_id
+        AND g.team_type=${TeamType.TeamVs} AND s.team=${Team.NoTeam}
+        AND (mode.changes #>> '{team_type,newSource,value}')::integer=${TeamType.HeadToHead}
+      ORDER BY s.id, release.id DESC
+    )
+    UPDATE game_scores s SET team=restored.team FROM restored
+    WHERE s.id=restored.id AND restored.team IN (${Team.Blue},${Team.Red})
+  `);
+  await tx.execute(sql`SELECT set_config('otr.converting_duels','off',true)`);
+}
