@@ -63,7 +63,6 @@ function activePlays(db: Reader, condition: SQL) {
       team: gameScores.team,
       score: gameScores.score,
       scoreStatus: gameScores.verificationStatus,
-      scoreReason: gameScores.rejectionReason,
     })
     .from(games)
     .innerJoin(matches, eq(matches.id, games.matchId))
@@ -89,7 +88,6 @@ function eligiblePlays(
         score: s.score,
         team: s.team,
         verificationStatus: s.scoreStatus,
-        rejectionReason: s.scoreReason,
       })),
     })
   );

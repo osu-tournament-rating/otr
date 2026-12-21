@@ -26,7 +26,7 @@ The other common reason is that the beatmap was detected not to be in the list o
 
 At any point in this process, individual games or matches falling under the exceptions detailed in the [[Tournament Approval#Acceptance criteria|acceptance criteria]] may also be additionally verified or rejected, and appropriate admin note documentation will always be provided in such cases.
 
-Finally, any remaining `PreVerified` data is marked as `Verified`, and any remaining `PreRejected` data is marked as `Rejected`.
+When an admin selects **Accept pre-verification statuses**, `PreVerified` items become `Verified` and `PreRejected` items become `Rejected`. A confirmed rejection also rejects every child of that item, including children that passed their own checks. For example, rejecting a game rejects all of its scores.
 
 ### Resolving 1v1 rosters
 
