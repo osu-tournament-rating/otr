@@ -1,3 +1,4 @@
+import { resolveDuel } from './duel';
 import {
   GameRejectionReason,
   Team,
@@ -178,4 +179,31 @@ export function compatibleRosters(decisions: readonly RosterSides[]) {
     }
   }
   return decisions.every(([a, b]) => root(a[0]!) !== root(b[0]!));
+}
+
+/** Validate a complete 1v1 series before replacing any stored results.
+ * When colors identify each side throughout the match, retain them. */
+export function seriesRosters(
+  games: readonly OpponentGame[],
+  decision?: RosterSides | null
+): { native: boolean; sides: RosterSides } | null {
+  if (decision)
+    return validRosters(games, decision)
+      ? { native: false, sides: decision }
+      : null;
+  const pair = resolveDuel(1, games);
+  if (pair) return { native: false, sides: [[pair[0]], [pair[1]]] };
+  const red = new Set<number>(),
+    blue = new Set<number>();
+  for (const g of games) {
+    if (g.teamType === TeamType.HeadToHead || g.scores.length !== 2)
+      return null;
+    const r = g.scores.find((s) => s.team === Team.Red),
+      b = g.scores.find((s) => s.team === Team.Blue);
+    if (!r || !b) return null;
+    red.add(r.playerId);
+    blue.add(b.playerId);
+  }
+  if (!red.size || [...red].some((p) => blue.has(p))) return null;
+  return { native: true, sides: [[...red], [...blue]] };
 }

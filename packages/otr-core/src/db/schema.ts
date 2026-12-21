@@ -2580,3 +2580,14 @@ export const nativeModeRestorations = pgTable(
     index('ix_native_mode_restorations_match').on(t.matchId),
   ]
 );
+
+// The jobs table is pruned. Keep the receipt of a validated rollout so
+// republishing the same plan can never enqueue thousands of duplicate jobs.
+export const nativeModePublications = pgTable('native_mode_publications', {
+  planHash: text('plan_hash').primaryKey(),
+  snapshotHash: text('snapshot_hash').notNull(),
+  tournamentIds: integer('tournament_ids').array().notNull(),
+  created: timestamp({ withTimezone: true, mode: 'string' })
+    .defaultNow()
+    .notNull(),
+});

@@ -604,6 +604,38 @@ describe('TournamentStatsCalculator', () => {
     ).toBe(false);
   });
 
+  it('holds a rotating TeamVs match when a player switches colors and would be on both sides', () => {
+    const t = tournamentOf(
+      match(
+        10,
+        [
+          game(100, 10, [
+            score(100, 1, Team.Red, 5000),
+            score(100, 2, Team.Blue, 1000),
+          ]),
+          game(101, 10, [
+            score(101, 3, Team.Blue, 4000),
+            score(101, 4, Team.Red, 3000),
+          ]),
+          game(102, 10, [
+            score(102, 1, Team.Red, 7000),
+            score(102, 4, Team.Blue, 2000),
+          ]),
+          game(103, 10, [
+            score(103, 2, Team.Red, 9000),
+            score(103, 3, Team.Blue, 6000),
+          ]),
+        ],
+        [1, 2, 3, 4]
+      )
+    );
+    expect(
+      new TournamentStatsCalculator().calculateAllStatistics({
+        ...t,
+        lobbySize: 1,
+      })
+    ).toMatchObject({ success: false, unresolvedMatchIds: [10] });
+  });
   it('holds a rotating 1v1 with one same-color map instead of adding opponents as teammates', () => {
     const t = tournamentOf(
       match(

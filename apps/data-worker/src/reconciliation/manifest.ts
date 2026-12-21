@@ -103,6 +103,7 @@ export async function approvedManifest(path: string, expected: string) {
   }
   if (next() !== header) throw new Error('Unsupported plan');
   const entries: Entry[] = [];
+  const tournaments = new Set<number>();
   let count = 0;
   for (;;) {
     const row = next();
@@ -117,6 +118,8 @@ export async function approvedManifest(path: string, expected: string) {
     }
     const entry = JSON.parse(row) as Entry;
     if (
+      !Number.isSafeInteger(entry.tournament) ||
+      entry.tournament <= 0 ||
       !Number.isSafeInteger(entry.match) ||
       entry.match <= 0 ||
       ids.has(entry.match) ||
@@ -124,10 +127,11 @@ export async function approvedManifest(path: string, expected: string) {
     )
       throw new Error('Invalid or duplicate match');
     ids.add(entry.match);
+    tournaments.add(entry.tournament);
     if (entry.changes.length) {
       entries.push(entry);
       count += entry.changes.length;
     }
   }
-  return { entries, hash };
+  return { entries, hash, tournaments: [...tournaments] };
 }

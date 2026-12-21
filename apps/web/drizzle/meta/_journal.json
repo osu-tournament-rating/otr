@@ -372,6 +372,13 @@
       "when": 1797837870013,
       "tag": "0052_native_mode_restorations",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797840560555,
+      "tag": "0053_native_mode_publications",
+      "breakpoints": true
     }
   ]
 }

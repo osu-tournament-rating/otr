@@ -540,9 +540,10 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
         .from(schema.matchRosters)
         .where(inArray(schema.matchRosters.matchId, ids));
     const previous = await stored();
-    expect((await service.processTournamentStats(tournament.id)).status).toBe(
-      'failed'
-    );
+    expect(await service.processTournamentStats(tournament.id)).toMatchObject({
+      status: 'skipped',
+      reason: expect.stringContaining('roster'),
+    });
     expect(await queued()).toEqual(ids.map((matchId) => ({ matchId })));
     expect(await stored()).toEqual(previous);
     await db
