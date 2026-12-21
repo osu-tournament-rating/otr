@@ -216,12 +216,21 @@ test.describe('Roster review', () => {
       await page.route('**/rpc/matches/admin/resolveRoster*', (r) =>
         r.fulfill({ json: { json: { changed: true } } })
       );
+      await page.setViewportSize({ width: 320, height: 720 });
       await page.goto(path);
       await page
         .getByRole('button', { name: 'Resolve rosters for Merge' })
         .click();
       const d = page.getByRole('dialog', { name: 'Resolve rosters' });
       await expect(d.getByRole('status')).toContainText('3–0');
+      await page.evaluate(() => document.fonts.ready);
+      const overflow = await d
+        .locator('[data-slot="dialog-body"]')
+        .evaluate((body) => body.scrollWidth - body.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+      await expect(
+        d.getByText('Inferred across matches', { exact: true })
+      ).toBeInViewport({ ratio: 1 });
       const adjust = d.getByRole('button', { name: 'Adjust teams' });
       await expect(adjust).toBeVisible();
       await adjust.click();

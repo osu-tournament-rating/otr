@@ -332,15 +332,17 @@ function RosterEditor({
                 updated rosters.
               </Callout>
             )}
-            <div className="flex items-center gap-1.5 text-sm font-medium">
-              <Users aria-hidden className="size-4 text-muted-foreground" />
-              {solo ? 'Opponents' : 'Team assignments'}
-              <InfoButton label="About team assignments" side="top">
-                Opposite sides for each pair of opponents
-                {review.maximum
-                  ? `, up to ${formatCountOf(review.maximum, 'player')} per team`
-                  : ''}
-              </InfoButton>
+            <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+              <div className="flex items-center gap-1.5">
+                <Users aria-hidden className="size-4 text-muted-foreground" />
+                {solo ? 'Opponents' : 'Team assignments'}
+                <InfoButton label="About team assignments" side="top">
+                  Opposite sides for each pair of opponents
+                  {review.maximum
+                    ? `, up to ${formatCountOf(review.maximum, 'player')} per team`
+                    : ''}
+                </InfoButton>
+              </div>
               {automatic && !dirty && (
                 <Badge size="sm" variant="outline">
                   {review.inference?.status === 'tournament'
