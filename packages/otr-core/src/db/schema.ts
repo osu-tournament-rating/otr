@@ -2552,3 +2552,31 @@ export const matchRosterIssues = pgTable('match_roster_issues', {
     .defaultNow()
     .notNull(),
 });
+
+// One immutable plan can be resumed after a deployment or compensated
+// match by match. Like audit reference_id_lock, match_id survives deletion.
+export const nativeModeRestorations = pgTable(
+  'native_mode_restorations',
+  {
+    planHash: text('plan_hash').notNull(),
+    matchId: integer('match_id').notNull(),
+    tournamentId: integer('tournament_id').notNull(),
+    eventId: bigint('event_id', { mode: 'number' })
+      .notNull()
+      .references(() => auditEvents.id),
+    rollbackEventId: bigint('rollback_event_id', { mode: 'number' }).references(
+      () => auditEvents.id
+    ),
+    afterHash: text('after_hash').notNull(),
+    audits: jsonb()
+      .$type<
+        { game: number; audit: number; scores: number[]; evidence: string }[]
+      >()
+      .notNull(),
+    queuedIssue: boolean('queued_issue').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.planHash, t.matchId] }),
+    index('ix_native_mode_restorations_match').on(t.matchId),
+  ]
+);
