@@ -65,8 +65,8 @@ with `!`, as in `feat(web)!: ...`. Do not use a `BREAKING CHANGE:` footer.
   user-facing changes, linking the pages they touch. Write `- None` when
   nothing user-facing changed. Keep the `<!-- changelog:end -->` marker.
   `.github/scripts/release-notes.ts` enforces the title and changelog format.
-- End the description with `^claude` on its own final line, after
-  `<!-- changelog:end -->`.
+- Sign the description after `<!-- changelog:end -->` as specified under
+  Signature in the root `AGENTS.md`.
 - Do not capture or attach screenshots, or any other screenshot evidence.
   Reviewers judge visual changes on a `preview` deployment.
 - Accuracy beats completeness. Never claim something was checked unless it

@@ -24,10 +24,11 @@ when one of these holds:
 Everything else, such as polish, dead code, stale docs, or a `Medium` or
 `Low` defect, goes in your report. The user files the ones they want.
 
-Then count the open issues agents have filed:
+Count open issues signed by any agent on the last line of the body.
 
 ```bash
-gh issue list --state open --limit 500 --search '"^claude" in:body' --json number --jq length
+gh api --paginate 'repos/{owner}/{repo}/issues?state=open&per_page=100' \
+  --jq '.[] | select(.pull_request == null) | select((.body // "") | test("(^|\\n)\\^[a-z0-9][a-z0-9-]*\\s*$")) | .number' | wc -l
 ```
 
 When more than 20 are open, open a new issue only if it is `Urgent` or the
@@ -44,7 +45,8 @@ user how many agent issues are open.
    phrasings.
    - Same problem: do not file. Name the issue in your report.
    - Same fix: do not file. Comment on that issue with your finding and its
-     evidence, ending with `^claude`, and name the issue in your report.
+     evidence. Sign the comment as specified under Signature in the root
+     `AGENTS.md` and name the issue in your report.
    - Same theme, with an open `Epic` for it: file the issue as a sub-issue of
      that `Epic`, with `--parent <number>` on `gh issue create`.
 3. Scope the issue to one small pull request. Findings that one small change
@@ -150,7 +152,7 @@ the comments.
 - Never link to files, lines, or commits. Link only to pages on the site or
   the docs.
 - Say what you have not confirmed. Accuracy beats completeness.
-- End the body with `^claude` on its own final line.
+- Sign the body as specified under Signature in the root `AGENTS.md`.
 
 ## Commands
 

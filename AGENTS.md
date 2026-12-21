@@ -270,6 +270,9 @@ Before you open, comment on, edit, or label an issue, read and follow the
 
 ## Signature
 
-End everything you post publicly on the user's behalf with `^claude` on its
-own final line. That covers issues, pull requests, comments, and reviews. In a
-pull request, the signature goes after `<!-- changelog:end -->`.
+Sign every public issue, pull request, comment, and review you post on the
+user's behalf with your own agent name. Put `^` followed by your lowercase
+name on its own final line. Codex signs `^codex` and Claude signs `^claude`.
+This includes automated GitHub reviews. The Codex connector signs each
+review finding with `^codex` before any service-generated footer. In a pull
+request description, put the signature after `<!-- changelog:end -->`.
