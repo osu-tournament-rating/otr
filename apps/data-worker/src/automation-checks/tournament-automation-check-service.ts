@@ -473,6 +473,15 @@ export class TournamentAutomationCheckService {
           .where(eq(schema.matches.id, id));
       }
 
+      // A conversion is a system decision even when an admin requested
+      // the check. Retain the native values on the exact conversion audit.
+      if (
+        changes.games.some(({ values }) => values.teamType === TeamType.TeamVs)
+      ) {
+        await tx.execute(
+          sql`SELECT set_config('otr.converting_duels','on',true)`
+        );
+      }
       for (const { id, values } of changes.games) {
         await tx
           .update(schema.games)

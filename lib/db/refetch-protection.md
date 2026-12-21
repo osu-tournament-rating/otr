@@ -13,9 +13,9 @@ Stable matches and lazer rooms use the same reconciliation transaction. Both a s
 
 The worker fetches outside the transaction. It then locks the match, games, and scores in order and rereads verification and ownership. A conflicting source aborts the write. An incomplete stable event history fails the fetch.
 
-The Phase 1 modification tables keep the admin's audit ID. Each source table points to an observation in the same entity's audit history. Its field delta contains `newSource`, including lazer settings when applicable. Missing observations differ from observed nulls. Identical observations create no further source audit. A clear records the actor and retires both links.
+The Phase 1 modification tables keep the admin's audit ID. Each source table points to an observation in the same entity's audit history. Its field delta contains `newSource`, including lazer settings when applicable. Missing observations differ from observed nulls. Identical observations create no further source audit. An automatic 1v1 conversion records the original mode and teams on its own audit. A clear records the actor and retires both links.
 
-For matches that predate this change, the first successful comparison holds differences in editable fields and stages unfamiliar games and scores in `legacy_refetches.pending`. Existing score overrides and verification decisions keep their normal behavior. A first comparison cannot prove why a value differed. The worker records no inferred admin identity. This process depends on the data the endpoint returns and does not reconstruct missing historical merges.
+For matches that predate this change, the first successful comparison holds differences in editable fields and stages unfamiliar games and scores in `legacy_refetches.pending`. Existing score overrides and verification decisions keep their normal behavior. A first comparison cannot prove why a value differed. The worker records no inferred admin identity. This process depends on the data the endpoint returns and does not reconstruct missing historical merges. When a score audit records a move with no tracked origin, the worker leaves that score untouched. An occupied player slot prevents restoration of a competing score.
 
 ## Local validation
 

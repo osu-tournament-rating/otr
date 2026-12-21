@@ -53,6 +53,23 @@ export async function prepareRefetch(
     SELECT pending FROM legacy_refetches WHERE match_id=${matchId}`);
   const snapshot = legacy.rows[0];
   const comparing = snapshot?.pending === null;
+  // A pre-migration move can put a different play in the same player's
+  // slot. Until its source is known, never apply the parent's discarded
+  // score. Lookup is by the indexed, immutable score id.
+  const historicalMoves = new Set<string>();
+  if (snapshot) {
+    const moves = await tx.execute<{ game_id: number; player_id: number }>(sql`
+      SELECT s.game_id,s.player_id
+      FROM games g JOIN game_scores s ON s.game_id=g.id
+      WHERE g.match_id=${matchId}
+        AND NOT EXISTS (SELECT FROM moved_scores m WHERE m.score_id=s.id)
+        AND EXISTS (
+          SELECT FROM game_score_audits a WHERE a.reference_id_lock=s.id
+            AND a.action_type=1 AND a.changes ?| ARRAY['game_id','gameId','GameId']
+        )`);
+    for (const row of moves.rows)
+      historicalMoves.add(`${row.game_id}/${row.player_id}`);
+  }
   const knownGames = new Map(games.rows.map((g) => [Number(g.osu_id), g]));
   const targets = new Map(games.rows.map((g) => [g.id, g]));
   const knownScores = new Map(
@@ -86,6 +103,7 @@ export async function prepareRefetch(
   await tx.execute(sql`SELECT set_config('otr.refetch','on',true),
     set_config('otr.first_comparison',${comparing ? 'on' : 'off'},true)`);
   return {
+    comparing,
     status: match.rows[0].verification_status,
     ruleset: match.rows[0].ruleset,
     canHold(osuId: number) {
@@ -106,7 +124,8 @@ export async function prepareRefetch(
       const destination = `${gameId}/${playerId}`;
 
       const owner = knownScores.get(destination);
-      if (removedScores.has(source)) return true;
+      if (removedScores.has(source) || historicalMoves.has(destination))
+        return true;
       if (comparing && owner === undefined)
         pendingScores.set(source, { osuGameId, playerId });
       if (pendingScores.has(source)) return true;

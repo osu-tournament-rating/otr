@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'bun:test';
 import { eq, like, sql } from 'drizzle-orm';
 
 import { syncTournamentDateRange, withAuditUserId } from '@otr/core/db';
+import { mergeGameScoresInto } from '@otr/core/db/match-merge';
 import * as schema from '@otr/core/db/schema';
 import { Ruleset, VerificationStatus } from '@otr/core/osu';
 import type { LazerMod } from '@otr/core/osu/lazer-mods';
@@ -107,6 +108,43 @@ describe.skipIf(!testDatabaseUrl)('admin saves of edited fields only', () => {
       [id]
     );
     expect(entries.rows).toEqual([{ action_user_id: adminId, restored: game }]);
+  });
+
+  it('refuses to restore a discarded score after a merge fills the same player slot', async () => {
+    const id = seeded.matchIds[0]!,
+      parentId = seeded.gameIds[0]!,
+      childId = seeded.gameIds[1]!;
+    await db
+      .update(schema.games)
+      .set({ matchId: id })
+      .where(eq(schema.games.id, childId));
+    await db.transaction((tx) =>
+      withAuditUserId(tx, adminId, () =>
+        tx
+          .delete(schema.gameScores)
+          .where(eq(schema.gameScores.id, seeded.scoreIds[0]!))
+      )
+    );
+    const restorePlays = await readExclusions(db, id);
+    expect(restorePlays).toHaveLength(1);
+    await db.transaction((tx) =>
+      withAuditUserId(tx, adminId, () =>
+        mergeGameScoresInto(tx, parentId, [childId])
+      )
+    );
+    await expect(
+      updateMatchAdminHandler({
+        input: { id, restorePlays },
+        context: context(),
+      })
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await readExclusions(db, id)).toEqual([]);
+    expect(
+      await db
+        .select()
+        .from(schema.removedScores)
+        .where(eq(schema.removedScores.matchId, id))
+    ).toHaveLength(1);
   });
 
   it('restores a name and rejects its match in a single save', async () => {

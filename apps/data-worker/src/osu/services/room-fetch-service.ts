@@ -219,6 +219,19 @@ export class RoomFetchService {
         await getOrCreatePlayerId(tx, user.id, meta);
       }
 
+      // Never finalize the one-time comparison if a play cannot be
+      // matched to a player. Retry with a complete response instead.
+      if (
+        refetch.comparing &&
+        (!playlist_items ||
+          playlist_items.some(
+            (item) =>
+              !item.scores ||
+              item.scores.some((score) => !userMap.has(score.user_id))
+          ))
+      )
+        throw new Error('Incomplete room playlist or score users');
+
       const isMatchRejected = refetch.status === VerificationStatus.Rejected;
       const rejectedGameIds = new Set<number>();
 
@@ -296,6 +309,8 @@ export class RoomFetchService {
         );
 
         if (!gameStartedEvent || !gameCompletedEvent) {
+          if (refetch.comparing && playlistItem.scores?.length)
+            throw new Error('Incomplete room events');
           this.logger.warn('Playlist item missing start/complete events', {
             playlistItemId: playlistItem.id,
             roomId,

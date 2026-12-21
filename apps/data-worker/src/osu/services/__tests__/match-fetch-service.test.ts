@@ -641,6 +641,78 @@ describe.skipIf(!url)('MatchFetchService fetching a stable match', () => {
     );
   };
 
+  it('keeps new 1v1 conversions after verification and repeated refetches', async () => {
+    const {
+      TournamentAutomationCheckService,
+      GameAutomationChecks,
+      MatchAutomationChecks,
+      ScoreAutomationChecks,
+      TournamentAutomationChecks,
+    } = await import('../../../automation-checks');
+    const events = STABLE_GAME_OSU_IDS.map((gameId, index) => {
+      const event = stableGameEvent(
+        index + 1,
+        gameId,
+        FIRST_BEATMAP_OSU_ID,
+        500_000
+      );
+      return {
+        ...event,
+        game: {
+          ...event.game,
+          team_type: 'head-to-head',
+          scores: event.game.scores.map((s) => ({
+            ...s,
+            match: { ...s.match, team: 'none' },
+          })),
+        },
+      };
+    });
+    const api = {
+      getMatch: async () => ({
+        ...(await stableMatchApi({}).getMatch(STABLE_MATCH_OSU_ID)),
+        first_event_id: 1,
+        latest_event_id: events.length,
+        events,
+      }),
+    } as unknown as API;
+    const fetch = () =>
+      serviceFor(api).fetchAndPersist(STABLE_MATCH_OSU_ID, false);
+    await fetch();
+    const match = await db.query.matches.findFirst({
+      where: eq(schema.matches.id, matchId),
+    });
+    const checks = new TournamentAutomationCheckService({
+      db,
+      logger: silentLogger,
+      gameChecks: new GameAutomationChecks(),
+      matchChecks: new MatchAutomationChecks(),
+      scoreChecks: new ScoreAutomationChecks(),
+      tournamentChecks: new TournamentAutomationChecks(),
+    });
+    await checks.processAutomationChecks(match!.tournamentId);
+    const teams = async () => (await storedScores()).map((s) => s.team);
+    const assigned = await teams();
+    expect(assigned).toHaveLength(6);
+    expect(assigned.filter((t) => t === Team.Red)).toHaveLength(3);
+    expect(assigned.filter((t) => t === Team.Blue)).toHaveLength(3);
+    await db
+      .update(schema.tournaments)
+      .set({ verificationStatus: VerificationStatus.Verified })
+      .where(eq(schema.tournaments.id, match!.tournamentId));
+    await db
+      .update(schema.matches)
+      .set({ verificationStatus: VerificationStatus.Verified })
+      .where(eq(schema.matches.id, matchId));
+    await fetch();
+    await fetch();
+    await checks.processAutomationChecks(match!.tournamentId);
+    expect((await storedGames()).map((g) => g.teamType)).toEqual(
+      Array(3).fill(TeamType.TeamVs)
+    );
+    expect(await teams()).toEqual(assigned);
+  });
+
   it('refreshes unedited fields but keeps corrections linked to the exact audit row', async () => {
     await serviceFor(stableMatchApi({})).fetchAndPersist(
       STABLE_MATCH_OSU_ID,
@@ -778,6 +850,46 @@ describe.skipIf(!url)('MatchFetchService fetching a stable match', () => {
     ).toEqual([scores[1]!.id, childScores[0]!.id]);
   });
 
+  it('does not overwrite a score moved before merge tracking with the discarded parent play', async () => {
+    await serviceFor(stableMatchApi({})).fetchAndPersist(
+      STABLE_MATCH_OSU_ID,
+      false
+    );
+    const games = await db
+      .select()
+      .from(schema.games)
+      .where(eq(schema.games.matchId, matchId))
+      .orderBy(schema.games.osuId);
+    const parent = games[0]!,
+      child = games[2]!;
+    const [red] = await db
+      .select()
+      .from(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, child.id))
+      .orderBy(schema.gameScores.id);
+    // A move in the original audit history with no post-migration ownership records.
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`DELETE FROM game_scores WHERE game_id=${parent.id} AND player_id=${red!.playerId}`
+      );
+      await tx
+        .update(schema.gameScores)
+        .set({ gameId: parent.id, rawScore: 818181 })
+        .where(eq(schema.gameScores.id, red!.id));
+      await tx.delete(schema.games).where(eq(schema.games.id, child.id));
+      await tx.insert(schema.legacyRefetches).values({ matchId });
+    });
+    await refetch();
+    await refetch();
+    expect(
+      (
+        await db.query.gameScores.findFirst({
+          where: eq(schema.gameScores.id, red!.id),
+        })
+      )?.rawScore
+    ).toBe(818181);
+  });
+
   it('keeps a late score attached to its original merged game across refetches', async () => {
     await refetch();
     const games = await db
@@ -814,48 +926,66 @@ describe.skipIf(!url)('MatchFetchService fetching a stable match', () => {
     ).toHaveLength(2);
   });
 
+  const fetchRoom = async (speed: number, users = [RED_PLAYER]) => {
+    const mods = [{ acronym: 'DT', settings: { speed_change: speed } }];
+    const item = STABLE_GAME_OSU_IDS[0]!;
+    const api = {
+      getRoomEvents: async () => ({
+        room: {
+          name: STABLE_PREFIX + 'room',
+          type: 'head_to_head',
+          starts_at: '2026-10-01T18:00:00Z',
+          ends_at: '2026-10-01T19:00:00Z',
+        },
+        users,
+        events: ['game_started', 'game_completed', 'room_disbanded'].map(
+          (event_type, i) => ({
+            event_type,
+            playlist_item_id: item,
+            created_at: `2026-10-01T18:0${i}:00Z`,
+          })
+        ),
+        playlist_items: [
+          {
+            id: item,
+            beatmap_id: FIRST_BEATMAP_OSU_ID,
+            ruleset_id: 0,
+            required_mods: mods,
+            details: { teams: null },
+            scores: [{ ...stableScore(RED_PLAYER, 'red', 500_000, []), mods }],
+          },
+        ],
+      }),
+    } as unknown as API;
+    expect(
+      await serviceFor(api).fetchAndPersist(STABLE_MATCH_OSU_ID, true)
+    ).toBe(true);
+  };
+
+  it('does not complete a legacy lazer comparison with missing score users', async () => {
+    await db
+      .update(schema.matches)
+      .set({ isLazer: true })
+      .where(eq(schema.matches.id, matchId));
+    await fetchRoom(1.2);
+    const [game] = await db
+      .select()
+      .from(schema.games)
+      .where(eq(schema.games.matchId, matchId));
+    await db
+      .delete(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, game!.id));
+    await db.insert(schema.legacyRefetches).values({ matchId });
+    await expect(fetchRoom(1.2, [])).rejects.toThrow('Incomplete room');
+    await fetchRoom(1.2);
+    expect(await storedScores()).toEqual([]);
+  });
+
   it('retains edited lazer mods and updates the stored source when settings change', async () => {
     await db
       .update(schema.matches)
       .set({ isLazer: true })
       .where(eq(schema.matches.id, matchId));
-    const fetchRoom = async (speed: number) => {
-      const mods = [{ acronym: 'DT', settings: { speed_change: speed } }];
-      const item = STABLE_GAME_OSU_IDS[0]!;
-      const api = {
-        getRoomEvents: async () => ({
-          room: {
-            name: STABLE_PREFIX + 'room',
-            type: 'head_to_head',
-            starts_at: '2026-10-01T18:00:00Z',
-            ends_at: '2026-10-01T19:00:00Z',
-          },
-          users: [RED_PLAYER],
-          events: ['game_started', 'game_completed', 'room_disbanded'].map(
-            (event_type, i) => ({
-              event_type,
-              playlist_item_id: item,
-              created_at: `2026-10-01T18:0${i}:00Z`,
-            })
-          ),
-          playlist_items: [
-            {
-              id: item,
-              beatmap_id: FIRST_BEATMAP_OSU_ID,
-              ruleset_id: 0,
-              required_mods: mods,
-              details: { teams: null },
-              scores: [
-                { ...stableScore(RED_PLAYER, 'red', 500_000, []), mods },
-              ],
-            },
-          ],
-        }),
-      } as unknown as API;
-      expect(
-        await serviceFor(api).fetchAndPersist(STABLE_MATCH_OSU_ID, true)
-      ).toBe(true);
-    };
     await fetchRoom(1.2);
     const [game] = await db
       .select()

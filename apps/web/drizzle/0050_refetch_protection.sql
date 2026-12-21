@@ -312,7 +312,7 @@ LANGUAGE plpgsql AS $$
 BEGIN
   IF EXISTS (
     SELECT FROM jsonb_each(OLD.changes) AS delta
-    WHERE delta.value->>'modification' IN ('set','clear','preserve','refresh')
+    WHERE delta.value->>'modification' IN ('set','clear','preserve','refresh','conversion')
       AND (NEW.changes->delta.key IS DISTINCT FROM delta.value
         OR NEW.reference_id_lock IS DISTINCT FROM OLD.reference_id_lock
         OR NEW.event_id IS DISTINCT FROM OLD.event_id
@@ -323,3 +323,43 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+--> statement-breakpoint
+-- The existing converter is still active. Keep its original osu! values
+-- on the conversion audit itself, without attributing them to an admin.
+CREATE FUNCTION public.track_conversion_source() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  field_name text := TG_ARGV[0];
+BEGIN
+  IF TG_WHEN = 'BEFORE' THEN
+    NEW.changes := jsonb_set(NEW.changes,ARRAY[field_name],
+      (NEW.changes->field_name) || jsonb_build_object(
+        'modification','conversion',
+        'newSource',jsonb_build_object('value',NEW.changes->field_name->'originalValue')));
+    RETURN NEW;
+  END IF;
+  EXECUTE format('INSERT INTO public.%I(object_id,field,audit_id) VALUES ($1,$2,$3)',TG_ARGV[1])
+    USING NEW.reference_id_lock,field_name,NEW.id;
+  RETURN NULL;
+END;
+$$;
+--> statement-breakpoint
+CREATE TRIGGER track_conversion_before BEFORE INSERT ON game_audits
+FOR EACH ROW WHEN (pg_trigger_depth()>0 AND NEW.action_type=1 AND NEW.changes ? 'team_type'
+  AND current_setting('otr.converting_duels',true)='on')
+EXECUTE FUNCTION public.track_conversion_source('team_type','game_sources');
+--> statement-breakpoint
+CREATE TRIGGER track_conversion_after AFTER INSERT ON game_audits
+FOR EACH ROW WHEN (pg_trigger_depth()>0 AND NEW.action_type=1 AND NEW.changes ? 'team_type'
+  AND current_setting('otr.converting_duels',true)='on')
+EXECUTE FUNCTION public.track_conversion_source('team_type','game_sources');
+--> statement-breakpoint
+CREATE TRIGGER track_conversion_before BEFORE INSERT ON game_score_audits
+FOR EACH ROW WHEN (pg_trigger_depth()>0 AND NEW.action_type=1 AND NEW.changes ? 'team'
+  AND current_setting('otr.converting_duels',true)='on')
+EXECUTE FUNCTION public.track_conversion_source('team','game_score_sources');
+--> statement-breakpoint
+CREATE TRIGGER track_conversion_after AFTER INSERT ON game_score_audits
+FOR EACH ROW WHEN (pg_trigger_depth()>0 AND NEW.action_type=1 AND NEW.changes ? 'team'
+  AND current_setting('otr.converting_duels',true)='on')
+EXECUTE FUNCTION public.track_conversion_source('team','game_score_sources');
