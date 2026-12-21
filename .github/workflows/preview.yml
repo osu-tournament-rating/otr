@@ -448,6 +448,7 @@ jobs:
           TS_CLIENT_SECRET: ${{ secrets.TS_PREVIEW_SECRET }}
           PREVIEW_URL: ${{ steps.context.outputs.url }}
           PREVIEW_HOSTNAME: ${{ steps.context.outputs.hostname }}
+          BEHIND: ${{ steps.context.outputs.behind }}
           CHECKS: ${{ needs.authorize.outputs.checks }}
           PREVIEW_DB: ${{ steps.context.outputs.database }}
         run: |
@@ -477,9 +478,21 @@ jobs:
           cp docker-compose-preview.yml docker-compose.yml
           remote="$PREVIEW_REMOTE_PATH/pr-${PR_NUMBER}"
           ssh -o StrictHostKeyChecking=no "$SSH_USER@$SSH_HOST" mkdir -p "$remote"
+          assets=(.env docker-compose.yml preview/ts-config)
+          if [[ "$CHECKS" == true && "$BEHIND" == true ]]; then
+            # The clone must match the default branch. Supply the same files
+            # that produced expected_journal, only to the migrator.
+            cat > docker-compose.migrations.yml <<'MIGRATIONS'
+          services:
+            migrate:
+              volumes:
+                - ./migrations/apps/web/drizzle:/app/apps/web/drizzle:ro
+          MIGRATIONS
+            echo 'COMPOSE_FILE=docker-compose.yml:docker-compose.migrations.yml' >> .env
+            assets+=(docker-compose.migrations.yml "$RUNNER_TEMP/migrations")
+          fi
           scp -o StrictHostKeyChecking=no -r \
-            .env docker-compose.yml preview/ts-config \
-            "$SSH_USER@$SSH_HOST:$remote/"
+            "${assets[@]}" "$SSH_USER@$SSH_HOST:$remote/"
 
       - name: Migrate and start the preview stack
         env:
