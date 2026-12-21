@@ -396,7 +396,7 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
     playerId,
   });
 
-  it('queues every ambiguous rated match and keeps previous results until all are resolved', async () => {
+  const seedDuelMatches = async () => {
     const players = await db
       .insert(schema.players)
       .values(seedOsuIds.map((osuId) => ({ osuId, username: 'queue' + osuId })))
@@ -474,6 +474,60 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
       calculator: new TournamentStatsCalculator(),
     });
     const ids = matches.map((m) => m.id);
+    return { players, ids, service };
+  };
+
+  it('lets a roster save finish locking its match while statistics wait for the tournament', async () => {
+    const { players, ids } = await seedDuelMatches();
+    await db
+      .update(schema.matches)
+      .set({ rosterResolution: [[players[0]!.id], [players[1]!.id]] })
+      .where(inArray(schema.matches.id, ids));
+    const admin = await pool.connect();
+    const worker = await pool.connect();
+    try {
+      const pid = (await worker.query('SELECT pg_backend_pid() AS pid')).rows[0]
+        .pid;
+      const service = new TournamentStatsService({
+        db: drizzle(worker, { schema: dbSchema }) as unknown as DatabaseClient,
+        logger: noopLogger,
+        calculator: new TournamentStatsCalculator(),
+      });
+      await admin.query('BEGIN');
+      await admin.query('SELECT id FROM tournaments WHERE id=$1 FOR UPDATE', [
+        tournament.id,
+      ]);
+      const writing = service.processTournamentStats(tournament.id);
+      try {
+        const deadline = Date.now() + 3000;
+        while (
+          !(
+            await admin.query(
+              'SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting',
+              [pid]
+            )
+          ).rows[0].waiting
+        ) {
+          if (Date.now() > deadline)
+            throw new Error('Statistics did not wait for the tournament');
+        }
+        const locked = await admin.query(
+          'SELECT id FROM matches WHERE tournament_id=$1 FOR UPDATE NOWAIT',
+          [tournament.id]
+        );
+        expect(locked.rowCount).toBe(2);
+      } finally {
+        await admin.query('ROLLBACK');
+        expect(await writing).toEqual({ status: 'processed' });
+      }
+    } finally {
+      worker.release();
+      admin.release();
+    }
+  });
+
+  it('queues every ambiguous rated match and keeps previous results until all are resolved', async () => {
+    const { players, ids, service } = await seedDuelMatches();
     const queued = async () =>
       db
         .select({ matchId: schema.matchRosterIssues.matchId })

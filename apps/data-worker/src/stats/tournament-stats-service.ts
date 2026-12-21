@@ -282,6 +282,22 @@ export class TournamentStatsService {
 
     await this.db.transaction(async (tx) => {
       if (tournament.lobbySize === 1 && matchIds.length) {
+        // The admin editor locks the tournament before its matches. Acquire
+        // this lock now, before a later stats insert needs the parent FK.
+        const [parent] = await tx
+          .select({
+            status: schema.tournaments.verificationStatus,
+            lobbySize: schema.tournaments.lobbySize,
+          })
+          .from(schema.tournaments)
+          .where(eq(schema.tournaments.id, tournament.id))
+          .for('share');
+        if (
+          !parent ||
+          parent.status !== tournament.verificationStatus ||
+          parent.lobbySize !== tournament.lobbySize
+        )
+          throw new Error('Tournament changed while calculating statistics');
         const decisions = await tx
           .select({
             id: schema.matches.id,
