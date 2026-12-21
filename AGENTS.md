@@ -86,10 +86,16 @@ worker defers osu! fetches.
 - A deploy runs pending database migrations, then restarts the stack. It
   rebuilds the processor image only when `apps/processor` changed, and installs
   `apps/scripts` on the host every time.
-- PR previews run when a PR has the `preview` label. A preview runs only the web
-  app, with no data worker. Most previews share the dev tier's database, so
-  their writes land in shared data. A PR that adds migrations gets its own
-  copy.
+- The `preview` label deploys the website. Most previews share the dev tier's
+  database, so their writes land in shared data. Migration and stacked PRs
+  get their own copy.
+- Add `preview:checks` alongside `preview` for automated tournament checks.
+  This requires a trusted author or a maintainer's `!deploy` approval and
+  forces a private database, including on worker-only PRs. The worker has
+  no network or osu! credentials. It only runs tournament checks. Use
+  **Reset automated checks** on a tournament with existing match data.
+  Fetches and statistics stay queued. Removing `preview:checks` stops the
+  worker and keeps the site and its data. Removing `preview` tears down both.
 - The dev tier is a shared environment, restored nightly from the newest
   redacted copy of production. `dev-archive.yml` makes a new copy every
   Wednesday.

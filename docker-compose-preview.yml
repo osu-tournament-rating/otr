@@ -1,7 +1,5 @@
-# Per-PR preview stack: website and its tailnet endpoint only.
-# The database comes from the shared dev tier (docker-compose-dev.yml);
-# the data worker deliberately does not run here, so previews make no osu! API
-# calls. Deploy with a per-PR project name: `docker compose -p otr-pr-<n> up -d`.
+# Web previews use the dev tier. The optional checks profile requires a
+# private PR database. Deploy with a per-PR project name: `docker compose -p otr-pr-<n> up -d`.
 # No service may declare container_name or previews would collide.
 #
 # Every variable below comes from the .env the workflow assembles: the
@@ -42,8 +40,58 @@ services:
       retries: 3
       start_period: 30s
 
-  # Only for PRs that add migrations, which run against their own cloned
-  # database. Never run this against the shared dev database.
+  # The web image includes the worker source at the same commit. Only the
+  # relay can reach the dev network. It forwards one private Unix socket to
+  # PostgreSQL and has neither database credentials nor a published port.
+  checks-db:
+    profiles: [checks]
+    image: alpine/socat@sha256:9377a8c05fe81402d2f68885eb417d485c02c1456b9ca6b8b60ce09064252908
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    user: '${CHECKS_USER:-65534:65534}'
+    command:
+      - UNIX-LISTEN:/run/otr-checks/.s.PGSQL.5432,fork,unlink-early,mode=0600
+      - TCP:otr-dev-db:5432
+    networks: [otr-dev]
+    volumes:
+      - ./checks-socket:/run/otr-checks
+    healthcheck:
+      test: ['CMD-SHELL', 'test -S /run/otr-checks/.s.PGSQL.5432']
+      interval: 3s
+      timeout: 2s
+      retries: 5
+
+  checks:
+    profiles: [checks]
+    image: stagecodes/otr-web:${IMAGE_TAG}
+    command: ['bun', '--no-env-file', 'apps/data-worker/src/preview-checks.ts']
+    restart: unless-stopped
+    network_mode: none
+    user: '${CHECKS_USER:-65534:65534}'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    environment:
+      DATABASE_URL: ${DOCKER_DATABASE_URL}
+      PREVIEW_PR_NUMBER: ${PREVIEW_PR_NUMBER:-}
+    volumes:
+      - ./checks-socket:/run/otr-checks:ro
+    depends_on:
+      checks-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'bun -e "fetch(\"http://127.0.0.1:9091/health\").then(r => process.exit(r.ok ? 0 : 1))"',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+
+  # Migrate every private clone. The seed can lag the shared dev database.
   migrate:
     image: stagecodes/otr-web:${IMAGE_TAG}
     profiles:
