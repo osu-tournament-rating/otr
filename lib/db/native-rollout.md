@@ -30,6 +30,8 @@ bun "$restore" apply "$plan" --cache "$archive" --cache "$supplement" --confirm 
 bun "$gate" verify "$before" --plan "$plan" --confirm "$hash"
 ```
 
+Finish verification and publication before the next rating run. New score placements change row versions and invalidate the pre-run snapshot. After a rating run, use the statistics and rating comparisons below. Keep the original snapshot for recovery.
+
 The gate validates each changed object's current version, its field audit and the shared batch event. It reconstructs the old values and any retired comparison links from those audits, then compares the full database fingerprints. Publication requires all planned matches to pass.
 
 ## Statistics
