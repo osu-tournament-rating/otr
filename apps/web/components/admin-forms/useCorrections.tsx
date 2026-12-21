@@ -11,6 +11,7 @@ import type {
   CorrectionKey,
   RefetchExclusion,
 } from '@/lib/orpc/schema/match';
+import { ConfirmDialog } from '@/components/kit/controls/ConfirmDialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import SectionError from '@/components/error/SectionError';
 
@@ -41,6 +42,13 @@ export function useCorrections(
     setRestorePlays([]);
   };
   const type = types[kind];
+  const canRestore = data?.fields.some((item) => item.source !== null);
+  const display = (key: string, raw: string) => {
+    const { settings, value } = JSON.parse(raw);
+    return settings == null
+      ? formatAuditValue(type, key, value).text
+      : formatAuditValue(type, 'lazerMods', settings).text;
+  };
   const controls = error ? (
     <SectionError
       size="inline"
@@ -52,17 +60,12 @@ export function useCorrections(
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-sm font-medium">Protected fields</legend>
       <p className="text-xs text-muted-foreground">
-        Select a field to restore its osu! value when you save. Future refetches
-        will update it.
+        {canRestore
+          ? 'Select fields to restore from osu! when you save. Future refetches will update them.'
+          : 'Refetch match data to see the values from osu!'}
       </p>
       {data.fields.map((item) => {
         const key = fieldName(item.field);
-        const display = (raw: string) => {
-          const { settings, value } = JSON.parse(raw);
-          return settings == null
-            ? formatAuditValue(type, key, value).text
-            : formatAuditValue(type, 'lazerMods', settings).text;
-        };
         const auditId = item.auditId ?? item.sourceId;
         return (
           <div
@@ -70,24 +73,27 @@ export function useCorrections(
             key={item.field}
           >
             <label className="flex min-w-0 flex-1 items-center gap-2 [overflow-wrap:anywhere]">
-              <Checkbox
-                disabled={!item.source}
-                checked={choices.some((c) => c.field === item.field)}
-                onCheckedChange={(checked) =>
-                  setChoices((old) =>
-                    checked
-                      ? [...old, item]
-                      : old.filter((c) => c.field !== item.field)
-                  )
-                }
-              />
+              {item.source && (
+                <Checkbox
+                  checked={choices.some((c) => c.field === item.field)}
+                  onCheckedChange={(checked) =>
+                    setChoices((old) =>
+                      checked
+                        ? [...old, item]
+                        : old.filter((c) => c.field !== item.field)
+                    )
+                  }
+                />
+              )}
               <span>
-                {getAuditFieldLabel(type, key)} · {display(item.current)}
-                <span className="block text-xs text-muted-foreground">
-                  {item.source
-                    ? `osu! · ${display(item.source)}`
-                    : 'Refetch the match to compare with osu!'}
-                </span>
+                {getAuditFieldLabel(type, key)} · {display(key, item.current)}
+                {canRestore && (
+                  <span className="block text-xs text-muted-foreground">
+                    {item.source
+                      ? `osu! · ${display(key, item.source)}`
+                      : 'Refetch match data to see the value from osu!'}
+                  </span>
+                )}
               </span>
             </label>
             <a
@@ -107,8 +113,8 @@ export function useCorrections(
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-sm font-medium">Excluded plays</legend>
       <p className="text-xs text-muted-foreground">
-        Select plays to import on the next refetch. Restoring a game includes
-        its scores except those deleted separately.
+        Select plays to restore on the next refetch. Scores deleted separately
+        stay excluded.
       </p>
       {data.exclusions.map((item) => {
         const matches = (c: RefetchExclusion) =>
@@ -148,5 +154,43 @@ export function useCorrections(
     reset,
     choices,
     dirty: choices.length > 0 || restorePlays.length > 0,
+  };
+}
+
+/** The three editors stay mounted during a page refresh. Retain in-progress
+ * input on refresh but explicitly drop it on Reset or confirmed discard. */
+export function useEditorClose({
+  dirty,
+  saving,
+  reset,
+  onOpenChange,
+}: {
+  dirty: boolean;
+  saving: boolean;
+  reset: () => void;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const discard = () => {
+    reset();
+    onOpenChange(false);
+  };
+  return {
+    onOpenChange(next: boolean) {
+      if (saving) return;
+      if (!next && dirty) setConfirming(true);
+      else onOpenChange(next);
+    },
+    confirmation: (
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Discard your changes?"
+        description={<p>Your changes have not been saved.</p>}
+        confirmLabel="Discard changes"
+        cancelLabel="Keep editing"
+        onConfirm={discard}
+      />
+    ),
   };
 }

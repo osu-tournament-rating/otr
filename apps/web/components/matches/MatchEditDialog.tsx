@@ -1,6 +1,9 @@
 'use client';
 
-import { useCorrections } from '@/components/admin-forms/useCorrections';
+import {
+  useCorrections,
+  useEditorClose,
+} from '@/components/admin-forms/useCorrections';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   MatchRejectionReason,
@@ -111,6 +114,18 @@ export default function MatchEditDialog({
     mode: 'all',
   });
 
+  const resetEdits = () => {
+    form.reset(defaults, { keepDirtyValues: false });
+    corrections.reset();
+    setPendingValues(null);
+  };
+  const editor = useEditorClose({
+    dirty: form.formState.isDirty || corrections.dirty,
+    saving: form.formState.isSubmitting || savingChoice !== null,
+    reset: resetEdits,
+    onOpenChange,
+  });
+
   async function submit(
     values: MatchEditValues,
     children?: VerificationChildrenChoice
@@ -135,7 +150,7 @@ export default function MatchEditDialog({
       });
 
       corrections.reset();
-      form.reset(values);
+      form.reset(values, { keepDirtyValues: false });
       saveToast();
       setPendingValues(null);
       onOpenChange(false);
@@ -174,13 +189,7 @@ export default function MatchEditDialog({
     <Form {...form}>
       <DialogTemplate
         open={open}
-        onOpenChange={(next) => {
-          if (!next) {
-            setPendingValues(null);
-            corrections.reset();
-          }
-          onOpenChange(next);
-        }}
+        onOpenChange={editor.onOpenChange}
         title={choosing ? VERIFY_CHILDREN_TITLE : 'Edit match'}
         description={
           choosing
@@ -201,10 +210,7 @@ export default function MatchEditDialog({
             <>
               <Button
                 variant="outline"
-                onClick={() => {
-                  form.reset();
-                  corrections.reset();
-                }}
+                onClick={resetEdits}
                 disabled={
                   (!form.formState.isDirty && !corrections.dirty) ||
                   form.formState.isSubmitting
@@ -322,6 +328,7 @@ export default function MatchEditDialog({
           </>
         )}
       </DialogTemplate>
+      {editor.confirmation}
     </Form>
   );
 }

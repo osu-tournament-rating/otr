@@ -400,6 +400,68 @@ test.describe('Match Detail Page', () => {
       await item.click();
     }
 
+    for (const { kind, menu, field } of [
+      { kind: 'match', menu: 'match-admin-menu', field: 'Name' },
+      { kind: 'game', menu: 'game-actions', field: 'Scoring type' },
+      { kind: 'score', menu: 'score-actions', field: 'Team' },
+    ]) {
+      test(`reset and discard restore the saved ${kind} values`, async ({
+        page,
+      }) => {
+        await page.goto(ROUTES.match(TEST_MATCH_ID));
+        const trigger = page
+          .getByTestId(menu)
+          .filter({ visible: true })
+          .first();
+        await waitForHydration(trigger);
+        const open = () => chooseMenuItem(page, trigger, `Edit ${kind}`);
+        await open();
+        const dialog = page.getByRole('dialog', { name: `Edit ${kind}` });
+        const control = dialog.getByRole(
+          kind === 'match' ? 'textbox' : 'combobox',
+          { name: field, exact: true }
+        );
+        const initial =
+          kind === 'match'
+            ? await control.inputValue()
+            : await control.innerText();
+        async function change() {
+          if (kind === 'match') await control.fill(initial + ' edited');
+          else {
+            await control.click();
+            await page.getByRole('option', { selected: false }).first().click();
+          }
+          await expect(
+            dialog.getByRole('button', { name: 'Reset' })
+          ).toBeEnabled();
+        }
+        async function checkSaved() {
+          if (kind === 'match') await expect(control).toHaveValue(initial);
+          else await expect(control).toHaveText(initial);
+          await expect(
+            dialog.getByRole('button', { name: 'Save changes' })
+          ).toBeDisabled();
+        }
+        await change();
+        await dialog.getByRole('button', { name: 'Reset' }).click();
+        await checkSaved();
+        await change();
+        await page.keyboard.press('Escape');
+        const confirm = page.getByRole('alertdialog', {
+          name: 'Discard your changes?',
+        });
+        await confirm.getByRole('button', { name: 'Keep editing' }).click();
+        await expect(
+          dialog.getByRole('button', { name: 'Reset' })
+        ).toBeEnabled();
+        await page.keyboard.press('Escape');
+        await confirm.getByRole('button', { name: 'Discard changes' }).click();
+        await expect(dialog).toBeHidden();
+        await open();
+        await checkSaved();
+      });
+    }
+
     test('the note step of a sensitive score edit labels its field', async ({
       page,
     }) => {

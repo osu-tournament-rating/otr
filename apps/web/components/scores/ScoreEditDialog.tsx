@@ -2,6 +2,7 @@
 
 import {
   useCorrections,
+  useEditorClose,
   fieldName,
 } from '@/components/admin-forms/useCorrections';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -120,6 +121,19 @@ export default function ScoreEditDialog({
     mode: 'all',
   });
 
+  const resetEdits = () => {
+    form.reset(score, { keepDirtyValues: false });
+    corrections.reset();
+    setPendingValues(null);
+    setAdminNote('');
+  };
+  const editor = useEditorClose({
+    dirty: form.formState.isDirty || corrections.dirty || adminNote.length > 0,
+    saving: form.formState.isSubmitting || savingWithNote,
+    reset: resetEdits,
+    onOpenChange,
+  });
+
   async function save(values: ScoreEditValues) {
     const edited = editedValues(values, score);
 
@@ -148,7 +162,7 @@ export default function ScoreEditDialog({
         team: edited.team,
       });
 
-      const noteContent = adminNote.trim();
+      const noteContent = pendingValues ? adminNote.trim() : '';
       let adminNoteCreated = false;
 
       if (noteContent) {
@@ -173,7 +187,7 @@ export default function ScoreEditDialog({
       );
 
       corrections.reset();
-      form.reset(values);
+      form.reset(values, { keepDirtyValues: false });
       setAdminNote('');
       setPendingValues(null);
       onOpenChange(false);
@@ -218,14 +232,7 @@ export default function ScoreEditDialog({
     <Form {...form}>
       <DialogTemplate
         open={open}
-        onOpenChange={(next) => {
-          if (savingWithNote) return;
-          if (!next) {
-            setPendingValues(null);
-            corrections.reset();
-          }
-          onOpenChange(next);
-        }}
+        onOpenChange={editor.onOpenChange}
         size="lg"
         title={askingForNote ? 'Admin note required' : 'Edit score'}
         description={
@@ -256,10 +263,7 @@ export default function ScoreEditDialog({
             <>
               <Button
                 variant="outline"
-                onClick={() => {
-                  form.reset();
-                  corrections.reset();
-                }}
+                onClick={resetEdits}
                 disabled={
                   (!form.formState.isDirty && !corrections.dirty) ||
                   form.formState.isSubmitting
@@ -566,6 +570,7 @@ export default function ScoreEditDialog({
           </>
         )}
       </DialogTemplate>
+      {editor.confirmation}
     </Form>
   );
 }
