@@ -9,6 +9,8 @@ Automated checks are performed in a bottom-up hierarchical order. Child entities
 1. Match checks
 1. Tournament checks
 
+After these checks, a `PreRejected` tournament marks its undecided matches `PreRejected`. A `PreRejected` match does the same for its games, and a `PreRejected` game for its scores. The worker adds `RejectedTournament`, `RejectedMatch` or `RejectedGame` to the child's own reasons. It recalculates inherited reasons on the next run. Normal checks preserve each admin's `Verified` or `Rejected` decision.
+
 ## Score Checks
 
 Each score in each game is evaluated against the following checks in order.
@@ -63,8 +65,10 @@ Each match is evaluated against the following checks. Warning checks are applied
 A 1v1 match can include both `HeadToHead` and `TeamVs` games. The worker keeps the mode and score teams of each game. For lazer, the worker reads the mode recorded for each playlist item.
 
 1. Score checks run first. A referee who scored zero receives `ScoreBelowMinimum` and does not count as an opponent.
+1. A head-to-head game with fewer or more than two eligible players receives `LobbySizeMismatch`. A size mismatch alone does not create a roster issue.
 1. Each eligible head-to-head game must have two distinct players. If players rotate, an admin can [[Data Verification#Resolving 1v1 rosters|confirm the teams]]. Each player must belong to one side and face a player on the other side. The lobby title does not determine either side.
 1. When the pair is clear, a change of team colors does not change the opponents. A head-to-head game can also establish that two players on the same color in another game were opponents.
+1. The roster editor can show a pair whose scores were pre-rejected only because of the game. A score with its own rejection reason stays excluded.
 1. If the pairing is ambiguous, the affected games and match receive “Unresolved 1v1 opponents” (`FailedTeamVsConversion`) and are `PreRejected`. Normal checks preserve existing `Verified` and `Rejected` decisions.
 
 ### Status Assignment
