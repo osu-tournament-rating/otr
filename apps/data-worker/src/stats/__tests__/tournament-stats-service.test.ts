@@ -1,4 +1,11 @@
-import { afterAll, beforeEach, describe, expect, it } from 'bun:test';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'bun:test';
 import { TournamentStatsCalculator } from '../tournament-stats-calculator';
 import { TournamentStatsService } from '../tournament-stats-service';
 import type { StatsCalculationFailure, StatsTournament } from '../types';
@@ -337,7 +344,34 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
       .where(inArray(schema.players.osuId, seedOsuIds));
   };
 
-  beforeEach(removeSeed);
+  // Share the immutable tournament. Reset its matches and participants for
+  // every case, without allocating another tournament ID in the shared DB.
+  let tournament: { id: number };
+  beforeAll(async () => {
+    await removeSeed();
+    const [fixture] = await db
+      .insert(schema.tournaments)
+      .values({
+        name: SEED_NAME,
+        abbreviation: 'TSS',
+        forumUrl: `https://osu.ppy.sh/community/forums/topics/${SEED_OSU_ID}`,
+        rankRangeLowerBound: 1,
+        ruleset: Ruleset.Osu,
+        lobbySize: 1,
+        verificationStatus: VerificationStatus.Verified,
+      })
+      .returning({ id: schema.tournaments.id });
+
+    tournament = fixture!;
+  });
+  beforeEach(async () => {
+    await db
+      .delete(schema.matches)
+      .where(eq(schema.matches.tournamentId, tournament.id));
+    await db
+      .delete(schema.players)
+      .where(inArray(schema.players.osuId, seedOsuIds));
+  });
   afterAll(async () => {
     await removeSeed();
     await pool.end();
@@ -367,24 +401,12 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
       .insert(schema.players)
       .values(seedOsuIds.map((osuId) => ({ osuId, username: 'queue' + osuId })))
       .returning();
-    const [t] = await db
-      .insert(schema.tournaments)
-      .values({
-        name: SEED_NAME,
-        abbreviation: 'TSS',
-        forumUrl: 'https://osu.ppy.sh/community/forums/topics/' + SEED_OSU_ID,
-        rankRangeLowerBound: 1,
-        ruleset: Ruleset.Osu,
-        lobbySize: 1,
-        verificationStatus: VerificationStatus.Verified,
-      })
-      .returning();
     const matches = await db
       .insert(schema.matches)
       .values(
         seedOsuIds.map((osuId) => ({
           osuId,
-          tournamentId: t!.id,
+          tournamentId: tournament.id,
           verificationStatus: VerificationStatus.Verified,
         }))
       )
@@ -464,14 +486,16 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
         .from(schema.matchRosters)
         .where(inArray(schema.matchRosters.matchId, ids));
     const previous = await stored();
-    expect((await service.processTournamentStats(t!.id)).status).toBe('failed');
+    expect((await service.processTournamentStats(tournament.id)).status).toBe(
+      'failed'
+    );
     expect(await queued()).toEqual(ids.map((matchId) => ({ matchId })));
     expect(await stored()).toEqual(previous);
     await db
       .update(schema.matches)
       .set({ rosterResolution: [[players[0]!.id], [players[1]!.id]] })
       .where(inArray(schema.matches.id, ids));
-    expect((await service.processTournamentStats(t!.id)).status).toBe(
+    expect((await service.processTournamentStats(tournament.id)).status).toBe(
       'processed'
     );
     expect(await queued()).toEqual([]);
@@ -484,24 +508,12 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
         seedOsuIds.map((osuId) => ({ osuId, username: `stats-${osuId}` }))
       )
       .returning({ id: schema.players.id });
-    const [tournament] = await db
-      .insert(schema.tournaments)
-      .values({
-        name: SEED_NAME,
-        abbreviation: 'TSS',
-        forumUrl: `https://osu.ppy.sh/community/forums/topics/${SEED_OSU_ID}`,
-        rankRangeLowerBound: 1,
-        ruleset: Ruleset.Osu,
-        lobbySize: 1,
-        verificationStatus: VerificationStatus.Verified,
-      })
-      .returning({ id: schema.tournaments.id });
     const [rated, emptied] = await db
       .insert(schema.matches)
       .values(
         seedOsuIds.map((osuId) => ({
           osuId,
-          tournamentId: tournament!.id,
+          tournamentId: tournament.id,
           verificationStatus: VerificationStatus.Verified,
         }))
       )
@@ -593,7 +605,7 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
       logger: noopLogger,
       calculator: new TournamentStatsCalculator(),
     });
-    expect(await service.processTournamentStats(tournament!.id)).toEqual({
+    expect(await service.processTournamentStats(tournament.id)).toEqual({
       status: 'processed',
     });
 
