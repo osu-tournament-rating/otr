@@ -1,8 +1,10 @@
+import { restorePlays } from './refetchExclusions';
+import { clearCorrections } from '../shared/corrections';
 import { ORPCError } from '@orpc/server';
 import { eq, inArray, sql } from 'drizzle-orm';
 
 import * as schema from '@otr/core/db/schema';
-import { mergeMatchesInto, withAuditUserId } from '@otr/core/db';
+import { mergeMatchesInto, withAdminEdit, withAuditUserId } from '@otr/core/db';
 import { cascadeMatchRejection } from '@otr/core/db/rejection-cascade';
 import { cascadeMatchVerification } from '@otr/core/db/verification-cascade';
 import { resolveMatchVerification } from '@otr/core/db/verification-resolve';
@@ -77,7 +79,7 @@ export async function updateMatchAdminHandler({
     input.verificationStatus === VerificationStatus.Rejected;
 
   await context.db.transaction((tx) =>
-    withAuditUserId(tx, adminUserId, async () => {
+    withAdminEdit(tx, adminUserId, 'matches', input.id, async () => {
       const verifiedByUserId = (() => {
         if (input.verificationStatus === undefined) {
           return undefined;
@@ -102,6 +104,9 @@ export async function updateMatchAdminHandler({
         ? MatchWarningFlags.None
         : input.warningFlags;
 
+      if (input.restorePlays?.length)
+        await restorePlays(tx, input.id, adminUserId, input.restorePlays);
+      await clearCorrections(tx, 'matches', input);
       await tx
         .update(schema.matches)
         .set({
@@ -115,6 +120,8 @@ export async function updateMatchAdminHandler({
           updated: NOW,
         })
         .where(eq(schema.matches.id, input.id));
+      if (input.clearModifications?.length)
+        await tx.execute(sql`select set_config('otr.restore_fields','',true)`);
 
       if (input.verificationStatus === VerificationStatus.Verified) {
         if (input.children === 'set') {

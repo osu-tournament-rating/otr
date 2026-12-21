@@ -1,5 +1,9 @@
 'use client';
 
+import {
+  useCorrections,
+  useEditorClose,
+} from '@/components/admin-forms/useCorrections';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   MatchRejectionReason,
@@ -81,6 +85,7 @@ export default function MatchEditDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const router = useRouter();
+  const corrections = useCorrections('matches', match.id, open);
   const [pendingValues, setPendingValues] = useState<MatchEditValues | null>(
     null
   );
@@ -109,6 +114,18 @@ export default function MatchEditDialog({
     mode: 'all',
   });
 
+  const resetEdits = () => {
+    form.reset(defaults, { keepDirtyValues: false });
+    corrections.reset();
+    setPendingValues(null);
+  };
+  const editor = useEditorClose({
+    dirty: form.formState.isDirty || corrections.dirty,
+    saving: form.formState.isSubmitting || savingChoice !== null,
+    reset: resetEdits,
+    onOpenChange,
+  });
+
   async function submit(
     values: MatchEditValues,
     children?: VerificationChildrenChoice
@@ -118,6 +135,12 @@ export default function MatchEditDialog({
     try {
       await orpc.matches.admin.update({
         id: match.id,
+        restorePlays: corrections.restorePlays.length
+          ? corrections.restorePlays
+          : undefined,
+        clearModifications: corrections.choices.length
+          ? corrections.choices
+          : undefined,
         name: edited.name,
         verificationStatus: edited.verificationStatus as
           VerificationStatusValue | undefined,
@@ -126,7 +149,8 @@ export default function MatchEditDialog({
         children,
       });
 
-      form.reset(values);
+      corrections.reset();
+      form.reset(values, { keepDirtyValues: false });
       saveToast();
       setPendingValues(null);
       onOpenChange(false);
@@ -165,10 +189,7 @@ export default function MatchEditDialog({
     <Form {...form}>
       <DialogTemplate
         open={open}
-        onOpenChange={(next) => {
-          if (!next) setPendingValues(null);
-          onOpenChange(next);
-        }}
+        onOpenChange={editor.onOpenChange}
         title={choosing ? VERIFY_CHILDREN_TITLE : 'Edit match'}
         description={
           choosing
@@ -189,9 +210,10 @@ export default function MatchEditDialog({
             <>
               <Button
                 variant="outline"
-                onClick={() => form.reset()}
+                onClick={resetEdits}
                 disabled={
-                  !form.formState.isDirty || form.formState.isSubmitting
+                  (!form.formState.isDirty && !corrections.dirty) ||
+                  form.formState.isSubmitting
                 }
               >
                 Reset
@@ -199,7 +221,10 @@ export default function MatchEditDialog({
               <Button
                 type="submit"
                 pending={form.formState.isSubmitting}
-                disabled={!form.formState.isValid || !form.formState.isDirty}
+                disabled={
+                  !form.formState.isValid ||
+                  (!form.formState.isDirty && !corrections.dirty)
+                }
               >
                 Save changes
               </Button>
@@ -214,6 +239,8 @@ export default function MatchEditDialog({
           />
         ) : (
           <>
+            {corrections.controls}
+            {corrections.excluded}
             <FormField
               control={form.control}
               name="name"
@@ -301,6 +328,7 @@ export default function MatchEditDialog({
           </>
         )}
       </DialogTemplate>
+      {editor.confirmation}
     </Form>
   );
 }

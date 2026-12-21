@@ -57,7 +57,8 @@ const createService = (existingScore?: {
       Ruleset.Osu,
       new Map([[100, {}]]),
       VerificationStatus.None,
-      VerificationStatus.None
+      VerificationStatus.None,
+      () => false
     );
 
   return { inserted, updated, processRoomScores };
@@ -200,6 +201,7 @@ const fetchRoom = async (
   const insertedGames: Record<string, unknown>[] = [];
   const queued: Array<{ executor: unknown; osuBeatmapId: number }> = [];
 
+  let locked = false;
   const tx = {
     query: {
       // Already fetched by default, so the room fetch queues no beatmap job.
@@ -211,11 +213,25 @@ const fetchRoom = async (
       },
       games: { findFirst: async () => undefined },
     },
+    execute: async () => {
+      if (locked) return { rows: [] };
+      locked = true;
+      return {
+        rows: [
+          {
+            verification_status: VerificationStatus.None,
+            ruleset: Ruleset.Osu,
+          },
+        ],
+      };
+    },
     // No other match holds the room's games.
     select: () => ({
       from: () => ({
-        where: () => ({
-          groupBy: () => ({ orderBy: () => ({ limit: async () => [] }) }),
+        innerJoin: () => ({
+          where: () => ({
+            groupBy: () => ({ orderBy: () => ({ limit: async () => [] }) }),
+          }),
         }),
       }),
     }),

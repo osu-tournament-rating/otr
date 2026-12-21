@@ -616,3 +616,12 @@ describe('getCascadeCountParent', () => {
     ).toBeNull();
   });
 });
+
+it('shows the release of a correction even if the effective value stayed the same', () => {
+  const name = {
+    originalValue: 'Title',
+    newValue: 'Title',
+    modification: 'clear',
+  };
+  expect(camelizeChangesKeys({ name })).toEqual({ name });
+});

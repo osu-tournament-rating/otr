@@ -267,6 +267,12 @@ const AUDIT_CHANGES: Array<{
     newValue: 12,
   },
   {
+    entityType: AuditEntityType.Match,
+    field: 'excludedPlays',
+    originalValue: [{ osuGameId: 123456, playerId: 4321, auditId: 9 }],
+    newValue: null,
+  },
+  {
     entityType: AuditEntityType.Tournament,
     field: 'rankRangeLowerBound',
     originalValue: 1,

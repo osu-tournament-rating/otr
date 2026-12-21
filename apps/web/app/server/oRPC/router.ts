@@ -1,3 +1,4 @@
+import { listCorrections } from './procedures/correctionsProcedure';
 import { os } from '@orpc/server';
 
 import {
@@ -132,6 +133,7 @@ export interface InitialContext {
 const base = os.$context<InitialContext>();
 
 export const router = base.router({
+  listCorrections,
   admin: {
     massEnqueue,
     jobs: {

@@ -1,13 +1,15 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { eq, inArray, like } from 'drizzle-orm';
+import { and, eq, inArray, like, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import type { API } from 'osu-api-v2-js';
 
-import { dbSchema } from '@otr/core/db';
+import { mergeGameScoresInto } from '@otr/core/db/match-merge';
+import { dbSchema, withAdminEdit, withAuditUserId } from '@otr/core/db';
 import { DataFetchStatus } from '@otr/core/db/data-fetch-status';
 import * as schema from '@otr/core/db/schema';
 import {
+  AuditActionType,
   GameRejectionReason,
   Mods,
   Ruleset,
@@ -40,6 +42,7 @@ const HOLDER_OSU_ID = 999_217_001;
 const FETCHED_OSU_ID = 999_217_002;
 const HELD_GAME_OSU_ID = 999_217_101;
 const NEW_GAME_OSU_ID = 999_217_102;
+const ROOM_BEATMAP_OSU_ID = 999_217_103;
 
 const silentLogger = {
   debug() {},
@@ -73,10 +76,24 @@ const fetchedRoomResponse = {
     name: `${NAME_PREFIX}room from osu!`,
     type: 'head_to_head',
   },
-  events: [{ id: 1, event_type: 'room_disbanded' }],
+  events: [
+    {
+      id: 1,
+      event_type: 'game_started',
+      playlist_item_id: HELD_GAME_OSU_ID,
+      created_at: '2026-10-01T18:05:00Z',
+    },
+    {
+      id: 2,
+      event_type: 'game_completed',
+      playlist_item_id: HELD_GAME_OSU_ID,
+      created_at: '2026-10-01T18:08:00Z',
+    },
+    { id: 3, event_type: 'room_disbanded' },
+  ],
   playlist_items: [HELD_GAME_OSU_ID, NEW_GAME_OSU_ID].map((id) => ({
     id,
-    beatmap_id: 1,
+    beatmap_id: ROOM_BEATMAP_OSU_ID,
     ruleset_id: 0,
   })),
   users: [],
@@ -130,6 +147,9 @@ describe.skipIf(!url)(
       await db
         .delete(schema.tournaments)
         .where(like(schema.tournaments.name, `${NAME_PREFIX}%`));
+      await db
+        .delete(schema.beatmaps)
+        .where(eq(schema.beatmaps.osuId, ROOM_BEATMAP_OSU_ID));
     };
 
     beforeEach(async () => {
@@ -219,7 +239,28 @@ describe.skipIf(!url)(
       expect(copies).toHaveLength(1);
     });
 
+    it('keeps a lazer room separate from a stable match with the same numeric game id', async () => {
+      const [room] = await db
+        .insert(schema.matches)
+        .values({ osuId: FETCHED_OSU_ID, isLazer: true, tournamentId })
+        .returning();
+      await service.fetchAndPersist(FETCHED_OSU_ID, true);
+      expect(
+        (
+          await db.query.matches.findFirst({
+            where: eq(schema.matches.id, room!.id),
+          })
+        )?.id
+      ).toBe(room!.id);
+      expect(await gamesOf(room!.id)).toEqual([{ osuId: HELD_GAME_OSU_ID }]);
+      expect(await gamesOf(holderId)).toEqual([{ osuId: HELD_GAME_OSU_ID }]);
+    });
+
     it('records a fetched lazer room as merged into the match holding its games', async () => {
+      await db
+        .update(schema.matches)
+        .set({ isLazer: true })
+        .where(eq(schema.matches.id, holderId));
       const [room] = await db
         .insert(schema.matches)
         .values({ osuId: FETCHED_OSU_ID, isLazer: true, tournamentId })
@@ -592,6 +633,679 @@ describe.skipIf(!url)('MatchFetchService fetching a stable match', () => {
       { dataFetchStatus: DataFetchStatus.Fetching },
       { dataFetchStatus: DataFetchStatus.Fetching },
     ]);
+  });
+
+  const refetch = async () => {
+    await serviceFor(stableMatchApi({ redTotal: 650_000 })).fetchAndPersist(
+      STABLE_MATCH_OSU_ID,
+      false
+    );
+  };
+
+  const headToHeadMatch = async ({ legacy = false } = {}) => {
+    const {
+      TournamentAutomationCheckService,
+      GameAutomationChecks,
+      MatchAutomationChecks,
+      ScoreAutomationChecks,
+      TournamentAutomationChecks,
+    } = await import('../../../automation-checks');
+    const events = STABLE_GAME_OSU_IDS.map((gameId, index) => {
+      const event = stableGameEvent(
+        index + 1,
+        gameId,
+        FIRST_BEATMAP_OSU_ID,
+        500_000
+      );
+      return {
+        ...event,
+        game: {
+          ...event.game,
+          team_type: 'head-to-head',
+          scores: event.game.scores.map((s) => ({
+            ...s,
+            match: { ...s.match, team: 'none' },
+          })),
+        },
+      };
+    });
+    const api = {
+      getMatch: async () => ({
+        ...(await stableMatchApi({}).getMatch(STABLE_MATCH_OSU_ID)),
+        first_event_id: 1,
+        latest_event_id: events.length,
+        events,
+      }),
+    } as unknown as API;
+    const fetch = () =>
+      serviceFor(api).fetchAndPersist(STABLE_MATCH_OSU_ID, false);
+    await fetch();
+    const match = await db.query.matches.findFirst({
+      where: eq(schema.matches.id, matchId),
+    });
+    const checks = new TournamentAutomationCheckService({
+      db,
+      logger: silentLogger,
+      gameChecks: new GameAutomationChecks(),
+      matchChecks: new MatchAutomationChecks(),
+      scoreChecks: new ScoreAutomationChecks(),
+      tournamentChecks: new TournamentAutomationChecks(),
+    });
+    if (legacy) {
+      // Recreate a former release's conversion, including its original
+      // audit links. No current automation should create one.
+      await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select set_config('otr.converting_duels','on',true)`
+        );
+        await tx
+          .update(schema.games)
+          .set({ teamType: TeamType.TeamVs })
+          .where(eq(schema.games.matchId, matchId));
+        await tx.execute(sql`UPDATE game_scores s SET team=CASE WHEN p.osu_id=${RED_PLAYER.id} THEN ${Team.Red}::integer ELSE ${Team.Blue}::integer END
+          FROM players p,games g WHERE p.id=s.player_id AND g.id=s.game_id AND g.match_id=${matchId}`);
+      });
+    }
+    await checks.processAutomationChecks(match!.tournamentId);
+    const teams = async () => (await storedScores()).map((s) => s.team);
+    const assigned = await teams();
+    expect(assigned).toHaveLength(6);
+    if (legacy) {
+      expect(assigned.filter((t) => t === Team.Red)).toHaveLength(3);
+      expect(assigned.filter((t) => t === Team.Blue)).toHaveLength(3);
+    } else {
+      expect(assigned).toEqual(Array(6).fill(Team.NoTeam));
+      expect((await storedGames()).map((g) => g.teamType)).toEqual(
+        Array(3).fill(TeamType.HeadToHead)
+      );
+    }
+    await db
+      .update(schema.tournaments)
+      .set({ verificationStatus: VerificationStatus.Verified })
+      .where(eq(schema.tournaments.id, match!.tournamentId));
+    await db
+      .update(schema.matches)
+      .set({ verificationStatus: VerificationStatus.Verified })
+      .where(eq(schema.matches.id, matchId));
+    return {
+      fetch,
+      teams,
+      assigned,
+      runChecks: () => checks.processAutomationChecks(match!.tournamentId),
+    };
+  };
+
+  it('keeps new 1v1 games neutral through checks, verification and repeated refetches', async () => {
+    const { fetch, teams, assigned, runChecks } = await headToHeadMatch();
+    await fetch();
+    await fetch();
+    await runChecks();
+    expect((await storedGames()).map((g) => g.teamType)).toEqual(
+      Array(3).fill(TeamType.HeadToHead)
+    );
+    expect(await teams()).toEqual(assigned);
+  });
+
+  it('keeps pre-existing conversions intact until the historical migration', async () => {
+    const { fetch, teams, assigned, runChecks } = await headToHeadMatch({
+      legacy: true,
+    });
+    await fetch();
+    await runChecks();
+    expect((await storedGames()).map((g) => g.teamType)).toEqual(
+      Array(3).fill(TeamType.TeamVs)
+    );
+    expect(await teams()).toEqual(assigned);
+  });
+
+  it('restores the original converted team when an excluded score returns', async () => {
+    const { fetch, teams, assigned, runChecks } = await headToHeadMatch({
+      legacy: true,
+    });
+    const [game] = await db
+      .select()
+      .from(schema.games)
+      .where(eq(schema.games.matchId, matchId))
+      .orderBy(schema.games.osuId);
+    const [score] = await db
+      .select()
+      .from(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, game!.id))
+      .orderBy(schema.gameScores.id);
+    await db.transaction((tx) =>
+      withAuditUserId(tx, 42, () =>
+        tx.delete(schema.gameScores).where(eq(schema.gameScores.id, score!.id))
+      )
+    );
+    await fetch();
+    expect(await teams()).toHaveLength(5);
+    // The editor releases the exclusion and links the deletion on the match audit.
+    await db.transaction(async (tx) => {
+      const released = await tx
+        .delete(schema.removedScores)
+        .where(eq(schema.removedScores.matchId, matchId))
+        .returning({
+          osuGameId: schema.removedScores.osuGameId,
+          playerId: schema.removedScores.playerId,
+          auditId: schema.removedScores.auditId,
+        });
+      expect(released).toHaveLength(1);
+      await tx.insert(schema.matchAudits).values({
+        referenceId: matchId,
+        referenceIdLock: matchId,
+        actionUserId: 42,
+        actionType: AuditActionType.Updated,
+        changes: {
+          excluded_plays: { originalValue: released, newValue: null },
+        },
+      });
+    });
+    await fetch();
+    await runChecks();
+    expect(await teams()).toEqual(assigned);
+    await fetch();
+    expect(await teams()).toEqual(assigned);
+    const restored = await db.query.gameScores.findFirst({
+      where: and(
+        eq(schema.gameScores.gameId, game!.id),
+        eq(schema.gameScores.playerId, score!.playerId)
+      ),
+    });
+    expect(restored!.id).not.toBe(score!.id);
+    const source = await db.query.gameScoreSources.findFirst({
+      where: eq(schema.gameScoreSources.objectId, restored!.id),
+    });
+    expect(source?.field).toBe('team');
+    const audit = await db.query.gameScoreAudits.findFirst({
+      where: eq(schema.gameScoreAudits.id, source!.auditId),
+    });
+    expect(audit?.changes).toMatchObject({
+      team: {
+        newValue: score!.team,
+        modification: 'conversion',
+        newSource: { value: Team.NoTeam },
+      },
+    });
+  });
+
+  it('refreshes unedited fields but keeps corrections linked to the exact audit row', async () => {
+    await serviceFor(stableMatchApi({})).fetchAndPersist(
+      STABLE_MATCH_OSU_ID,
+      false
+    );
+    const [game] = await db
+      .select()
+      .from(schema.games)
+      .where(eq(schema.games.osuId, STABLE_GAME_OSU_IDS[0]!));
+    const [score] = await db
+      .select()
+      .from(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, game!.id))
+      .orderBy(schema.gameScores.id);
+    await db.transaction(async (tx) => {
+      await withAdminEdit(tx, 42, 'matches', matchId, () =>
+        tx
+          .update(schema.matches)
+          .set({ name: STABLE_PREFIX + 'fixed' })
+          .where(eq(schema.matches.id, matchId))
+      );
+      await withAdminEdit(tx, 42, 'games', game!.id, () =>
+        tx
+          .update(schema.games)
+          .set({ mods: Mods.None })
+          .where(eq(schema.games.id, game!.id))
+      );
+      await withAdminEdit(tx, 42, 'game_scores', score!.id, () =>
+        tx
+          .update(schema.gameScores)
+          .set({
+            accuracy: 0.81,
+            statMiss: null,
+            mods: Mods.Easy,
+            placement: 2,
+            verificationStatus: VerificationStatus.Rejected,
+            rejectionReason: ScoreRejectionReason.InvalidMods,
+          })
+          .where(eq(schema.gameScores.id, score!.id))
+      );
+    });
+    await refetch();
+    await refetch();
+    const [match] = await db
+      .select()
+      .from(schema.matches)
+      .where(eq(schema.matches.id, matchId));
+    expect(match!.name).toBe(STABLE_PREFIX + 'fixed');
+    expect((await storedGames())[0]!.mods).toBe(Mods.None);
+    const [updated] = await db
+      .select()
+      .from(schema.gameScores)
+      .where(eq(schema.gameScores.id, score!.id));
+    expect(updated).toMatchObject({
+      accuracy: 0.81,
+      statMiss: null,
+      mods: Mods.Easy,
+      placement: 2,
+      rawScore: 650_000,
+      score: 1_137_500,
+      verificationStatus: VerificationStatus.Rejected,
+      rejectionReason: ScoreRejectionReason.InvalidMods,
+    });
+    const links = await pool.query(
+      `SELECT c.field, a.action_user_id, a.reference_id_lock, a.changes ? c.field AS linked
+      FROM game_score_modifications c JOIN game_score_audits a ON a.id=c.audit_id
+      WHERE c.object_id=$1 ORDER BY c.field`,
+      [score!.id]
+    );
+    expect(links.rows).toEqual(
+      ['accuracy', 'mods', 'placement', 'rejection_reason', 'stat_miss'].map(
+        (field) => ({
+          field,
+          action_user_id: 42,
+          reference_id_lock: score!.id,
+          linked: true,
+        })
+      )
+    );
+  });
+
+  it('does not resurrect a deleted score or a game merged into another play', async () => {
+    await serviceFor(stableMatchApi({})).fetchAndPersist(
+      STABLE_MATCH_OSU_ID,
+      false
+    );
+    const games = await db
+      .select()
+      .from(schema.games)
+      .where(eq(schema.games.matchId, matchId))
+      .orderBy(schema.games.osuId);
+    const scores = await db
+      .select()
+      .from(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, games[0]!.id))
+      .orderBy(schema.gameScores.id);
+    const childScores = await db
+      .select()
+      .from(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, games[2]!.id))
+      .orderBy(schema.gameScores.id);
+    await db.transaction((tx) =>
+      withAuditUserId(tx, 42, async () => {
+        await tx
+          .delete(schema.gameScores)
+          .where(
+            inArray(schema.gameScores.id, [scores[0]!.id, childScores[1]!.id])
+          );
+
+        await mergeGameScoresInto(tx, games[0]!.id, [games[2]!.id]);
+        await tx
+          .delete(schema.gameScores)
+          .where(eq(schema.gameScores.gameId, games[1]!.id));
+      })
+    );
+    await refetch();
+    expect(await storedGames()).toHaveLength(2);
+    expect(
+      (await storedScores()).find((s) => s.playerOsuId === RED_PLAYER.id)
+        ?.rawScore
+    ).toBe(650_000);
+    expect(
+      (
+        await db
+          .select({ id: schema.gameScores.id })
+          .from(schema.gameScores)
+          .where(
+            inArray(
+              schema.gameScores.gameId,
+              games.map((g) => g.id)
+            )
+          )
+          .orderBy(schema.gameScores.id)
+      ).map((s) => s.id)
+    ).toEqual([scores[1]!.id, childScores[0]!.id]);
+  });
+
+  it('does not overwrite a score moved before merge tracking with the discarded parent play', async () => {
+    await serviceFor(stableMatchApi({})).fetchAndPersist(
+      STABLE_MATCH_OSU_ID,
+      false
+    );
+    const games = await db
+      .select()
+      .from(schema.games)
+      .where(eq(schema.games.matchId, matchId))
+      .orderBy(schema.games.osuId);
+    const parent = games[0]!,
+      child = games[2]!;
+    const [red] = await db
+      .select()
+      .from(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, child.id))
+      .orderBy(schema.gameScores.id);
+    // A move in the original audit history with no post-migration ownership records.
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`DELETE FROM game_scores WHERE game_id=${parent.id} AND player_id=${red!.playerId}`
+      );
+      await tx
+        .update(schema.gameScores)
+        .set({ gameId: parent.id, rawScore: 818181 })
+        .where(eq(schema.gameScores.id, red!.id));
+      await tx.delete(schema.games).where(eq(schema.games.id, child.id));
+      await tx.insert(schema.legacyRefetches).values({ matchId });
+    });
+    await refetch();
+    await refetch();
+    expect(
+      (
+        await db.query.gameScores.findFirst({
+          where: eq(schema.gameScores.id, red!.id),
+        })
+      )?.rawScore
+    ).toBe(818181);
+  });
+
+  it('keeps a late score attached to its original merged game across refetches', async () => {
+    await refetch();
+    const games = await db
+      .select()
+      .from(schema.games)
+      .where(eq(schema.games.matchId, matchId))
+      .orderBy(schema.games.osuId);
+    const [player] = await db
+      .select()
+      .from(schema.players)
+      .where(eq(schema.players.osuId, RED_PLAYER.id));
+    const [red, blue] = await db
+      .select()
+      .from(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, games[2]!.id))
+      .orderBy(schema.gameScores.id);
+    // The first payload did not include the red score for the child.
+    await db.delete(schema.gameScores).where(eq(schema.gameScores.id, red!.id));
+    await db.transaction((tx) =>
+      withAuditUserId(tx, 42, async () => {
+        await tx
+          .delete(schema.gameScores)
+          .where(eq(schema.gameScores.id, blue!.id));
+        await tx.execute(
+          sql`delete from game_scores where game_id=${games[0]!.id} and player_id=${player!.id}`
+        );
+        await mergeGameScoresInto(tx, games[0]!.id, [games[2]!.id]);
+      })
+    );
+    await refetch();
+    await refetch();
+    expect(
+      (await storedScores()).filter((s) => s.gameOsuId === games[0]!.osuId)
+    ).toHaveLength(2);
+  });
+
+  const fetchRoom = async (speed: number, users = [RED_PLAYER]) => {
+    const mods = [{ acronym: 'DT', settings: { speed_change: speed } }];
+    const item = STABLE_GAME_OSU_IDS[0]!;
+    const api = {
+      getRoomEvents: async () => ({
+        room: {
+          name: STABLE_PREFIX + 'room',
+          type: 'head_to_head',
+          starts_at: '2026-10-01T18:00:00Z',
+          ends_at: '2026-10-01T19:00:00Z',
+        },
+        users,
+        events: ['game_started', 'game_completed', 'room_disbanded'].map(
+          (event_type, i) => ({
+            event_type,
+            playlist_item_id: item,
+            created_at: `2026-10-01T18:0${i}:00Z`,
+          })
+        ),
+        playlist_items: [
+          {
+            id: item,
+            beatmap_id: FIRST_BEATMAP_OSU_ID,
+            ruleset_id: 0,
+            required_mods: mods,
+            details: { teams: null },
+            scores: [{ ...stableScore(RED_PLAYER, 'red', 500_000, []), mods }],
+          },
+        ],
+      }),
+    } as unknown as API;
+    expect(
+      await serviceFor(api).fetchAndPersist(STABLE_MATCH_OSU_ID, true)
+    ).toBe(true);
+  };
+
+  it('does not complete a legacy lazer comparison with missing score users', async () => {
+    await db
+      .update(schema.matches)
+      .set({ isLazer: true })
+      .where(eq(schema.matches.id, matchId));
+    await fetchRoom(1.2);
+    const [game] = await db
+      .select()
+      .from(schema.games)
+      .where(eq(schema.games.matchId, matchId));
+    await db
+      .delete(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, game!.id));
+    await db.insert(schema.legacyRefetches).values({ matchId });
+    await expect(fetchRoom(1.2, [])).rejects.toThrow('Incomplete room');
+    await fetchRoom(1.2);
+    expect(await storedScores()).toEqual([]);
+  });
+
+  it('retains edited lazer mods and updates the stored source when settings change', async () => {
+    await db
+      .update(schema.matches)
+      .set({ isLazer: true })
+      .where(eq(schema.matches.id, matchId));
+    await fetchRoom(1.2);
+    const [game] = await db
+      .select()
+      .from(schema.games)
+      .where(eq(schema.games.matchId, matchId));
+    const [original] = await db
+      .select()
+      .from(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, game!.id));
+    await db.transaction((tx) =>
+      withAdminEdit(tx, 42, 'game_scores', original!.id, async () => {
+        await tx
+          .update(schema.gameScores)
+          .set({ mods: 0, lazerMods: null })
+          .where(eq(schema.gameScores.gameId, game!.id));
+      })
+    );
+    await fetchRoom(1.4);
+    const [score] = await db
+      .select()
+      .from(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, game!.id));
+    expect(score).toMatchObject({ mods: 0, lazerMods: null });
+    expect(
+      (
+        await pool.query(
+          "SELECT a.changes->'mods'->'newSource' as source FROM game_score_sources s JOIN game_score_audits a ON a.id=s.audit_id WHERE s.object_id=$1 and s.field='mods'",
+          [score!.id]
+        )
+      ).rows[0].source.settings
+    ).toEqual([{ acronym: 'DT', settings: { speed_change: 1.4 } }]);
+  });
+
+  it('preserves unexplained historical differences and records missing children for comparison', async () => {
+    await refetch();
+    const [first, second] = await db
+      .select()
+      .from(schema.games)
+      .where(eq(schema.games.matchId, matchId))
+      .orderBy(schema.games.id);
+    await db
+      .update(schema.games)
+      .set({ mods: 0 })
+      .where(eq(schema.games.id, first!.id));
+    await db.delete(schema.games).where(eq(schema.games.id, second!.id));
+    await db
+      .delete(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, first!.id));
+    await pool.query('INSERT INTO legacy_refetches(match_id) VALUES ($1)', [
+      matchId,
+    ]);
+    await refetch();
+    await refetch();
+    expect(await storedGames()).toHaveLength(2);
+    expect((await storedGames())[0]?.mods).toBe(0);
+    expect(await storedScores()).toHaveLength(2);
+    const [staged] = (
+      await pool.query(
+        'SELECT pending FROM legacy_refetches WHERE match_id=$1',
+        [matchId]
+      )
+    ).rows;
+    expect(staged.pending.games).toEqual([STABLE_GAME_OSU_IDS[1]]);
+    expect(staged.pending.scores).toHaveLength(2);
+    const audit = await pool.query(
+      `SELECT changes->'mods'->>'modification' AS decision FROM game_audits WHERE reference_id=$1 ORDER BY id DESC LIMIT 1`,
+      [first!.id]
+    );
+    expect(audit.rows).toEqual([{ decision: 'preserve' }]);
+  });
+
+  it('honors released plays on the first comparison without importing other missing scores', async () => {
+    await refetch();
+    const [first, second] = await db
+      .select()
+      .from(schema.games)
+      .where(eq(schema.games.matchId, matchId))
+      .orderBy(schema.games.osuId);
+    const [red, blue] = await db
+      .select()
+      .from(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, first!.id))
+      .orderBy(schema.gameScores.id);
+    await db
+      .delete(schema.gameScores)
+      .where(eq(schema.gameScores.id, blue!.id));
+    await db.insert(schema.legacyRefetches).values({ matchId });
+    await db.transaction((tx) =>
+      withAuditUserId(tx, 42, async () => {
+        await tx
+          .delete(schema.gameScores)
+          .where(eq(schema.gameScores.id, red!.id));
+        await tx.delete(schema.games).where(eq(schema.games.id, second!.id));
+        const [score] = await tx
+          .delete(schema.removedScores)
+          .where(eq(schema.removedScores.matchId, matchId))
+          .returning();
+        const [game] = await tx
+          .delete(schema.removedGames)
+          .where(eq(schema.removedGames.matchId, matchId))
+          .returning();
+        await tx.insert(schema.matchAudits).values({
+          referenceId: matchId,
+          referenceIdLock: matchId,
+          actionUserId: 42,
+          actionType: AuditActionType.Updated,
+          changes: {
+            excluded_plays: {
+              originalValue: [
+                {
+                  osuGameId: second!.osuId,
+                  playerId: null,
+                  auditId: game!.auditId,
+                },
+                {
+                  osuGameId: first!.osuId,
+                  playerId: red!.playerId,
+                  auditId: score!.auditId,
+                },
+              ],
+              newValue: null,
+            },
+          },
+        });
+      })
+    );
+    await refetch();
+    await refetch();
+    expect(await storedGames()).toHaveLength(3);
+    const scores = await storedScores();
+    expect(scores).toHaveLength(5);
+    expect(
+      scores
+        .filter((s) => s.gameOsuId === first!.osuId)
+        .map((s) => s.playerOsuId)
+    ).toEqual([RED_PLAYER.id]);
+    expect(scores.filter((s) => s.gameOsuId === second!.osuId)).toHaveLength(2);
+  });
+
+  it('does not accept a partial first comparison as a complete historical baseline', async () => {
+    await refetch();
+    await pool.query('INSERT INTO legacy_refetches(match_id) VALUES ($1)', [
+      matchId,
+    ]);
+    const api = stableMatchApi({});
+    const request = async (id: number, ...rest: unknown[]) => {
+      const page = await api.getMatch(id);
+      if (rest.length) return { ...page, events: [] };
+      return page;
+    };
+    await expect(
+      serviceFor({ ...api, getMatch: request } as API).fetchAndPersist(
+        STABLE_MATCH_OSU_ID,
+        false
+      )
+    ).rejects.toThrow('Incomplete match');
+    expect(
+      (
+        await pool.query(
+          'SELECT pending FROM legacy_refetches WHERE match_id=$1',
+          [matchId]
+        )
+      ).rows
+    ).toEqual([{ pending: null }]);
+    expect((await storedScores())[0]?.rawScore).toBe(650_000);
+  });
+
+  it('uses decisions made while the remote request is in flight', async () => {
+    await refetch();
+    const api = stableMatchApi({});
+    const get = api.getMatch.bind(api);
+    let edited = false;
+    const request = async (...args: Parameters<typeof get>) => {
+      if (!edited) {
+        edited = true;
+        await db.transaction((tx) =>
+          withAdminEdit(tx, 42, 'matches', matchId, () =>
+            tx
+              .update(schema.matches)
+              .set({
+                name: 'New title',
+                verificationStatus: VerificationStatus.Rejected,
+              })
+              .where(eq(schema.matches.id, matchId))
+          )
+        );
+      }
+      return get(...args);
+    };
+    await serviceFor({ ...api, getMatch: request } as API).fetchAndPersist(
+      STABLE_MATCH_OSU_ID,
+      false
+    );
+    expect(
+      (
+        await db.query.matches.findFirst({
+          where: eq(schema.matches.id, matchId),
+        })
+      )?.name
+    ).toBe('New title');
+    expect(
+      (await storedScores()).filter(
+        (s) => s.verificationStatus === VerificationStatus.Rejected
+      )
+    ).toHaveLength(6);
   });
 
   it('updates the stored games and scores when the match is fetched again', async () => {

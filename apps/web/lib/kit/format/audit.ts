@@ -57,6 +57,7 @@ export type AuditValueFormat =
   | { kind: 'accuracy' }
   | { kind: 'id' }
   | { kind: 'idList' }
+  | { kind: 'excludedPlays' }
   | { kind: 'timestamp' }
   | { kind: 'duration' }
   | { kind: 'boolean' }
@@ -141,6 +142,7 @@ export const AUDIT_FIELDS: Readonly<
     created: shared.created,
   },
   [AuditEntityType.Match]: {
+    excludedPlays: field('Excluded plays', { kind: 'excludedPlays' }),
     osuId: shared.osuId,
     name: field('Name', text),
     startTime: shared.startTime,
@@ -353,6 +355,19 @@ function isLazerModList(value: unknown): value is LazerMod[] {
   );
 }
 
+export function formatExcludedPlay({
+  osuGameId,
+  playerId,
+}: {
+  osuGameId: number;
+  playerId: number | null;
+}) {
+  const game = `osu! game #${formatId(osuGameId)}`;
+  return playerId == null
+    ? game
+    : `${game} · Score for player #${formatId(playerId)}`;
+}
+
 function formatWith(
   format: AuditValueFormat,
   value: unknown,
@@ -371,6 +386,18 @@ function formatWith(
       // With seconds, so a correction of a few seconds never reads as no change.
       return typeof value === 'string' || typeof value === 'number'
         ? formatTimestamp(value, { seconds: true, empty: formatLoose(value) })
+        : formatLoose(value);
+    case 'excludedPlays':
+      return Array.isArray(value)
+        ? value
+            .map((item) =>
+              item &&
+              typeof item.osuGameId === 'number' &&
+              (item.playerId == null || typeof item.playerId === 'number')
+                ? formatExcludedPlay(item)
+                : EMPTY_VALUE
+            )
+            .join(', ')
         : formatLoose(value);
     case 'idList':
       return Array.isArray(value)
@@ -436,6 +463,13 @@ export function formatAuditValue(
   value: unknown,
   { users }: { users?: Record<string, AuditReferencedUser> } = {}
 ): FormattedAuditValue {
+  // A release retires an exclusion. The worker imports the play later.
+  if (
+    entityType === AuditEntityType.Match &&
+    fieldName === 'excludedPlays' &&
+    value === null
+  )
+    return { text: 'Restore on next refetch', empty: false };
   // As in the old diff view, the string "null" also means no value.
   if (
     value === null ||

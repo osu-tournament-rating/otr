@@ -1,8 +1,10 @@
+import { mergeGameScoresInto } from '@otr/core/db/match-merge';
+import { clearCorrections } from '../shared/corrections';
 import { ORPCError } from '@orpc/server';
 import { eq, inArray, sql } from 'drizzle-orm';
 
 import * as schema from '@otr/core/db/schema';
-import { withAuditUserId } from '@otr/core/db';
+import { withAdminEdit, withAuditUserId } from '@otr/core/db';
 import { cascadeGameRejection } from '@otr/core/db/rejection-cascade';
 import { cascadeGameVerification } from '@otr/core/db/verification-cascade';
 import { resolveGameVerification } from '@otr/core/db/verification-resolve';
@@ -58,7 +60,7 @@ export async function updateGameAdminHandler({
   }
 
   await context.db.transaction((tx) =>
-    withAuditUserId(tx, adminUserId, async () => {
+    withAdminEdit(tx, adminUserId, 'games', input.id, async () => {
       const shouldClearWarnings =
         input.verificationStatus === VerificationStatus.Verified ||
         input.verificationStatus === VerificationStatus.Rejected;
@@ -67,6 +69,7 @@ export async function updateGameAdminHandler({
         ? GameWarningFlags.None
         : input.warningFlags;
 
+      await clearCorrections(tx, 'games', input);
       await tx
         .update(schema.games)
         .set({
@@ -175,6 +178,12 @@ export const mergeGameAdmin = adminMutationProcedure
 
     return context.db.transaction((tx) =>
       withAuditUserId(tx, adminUserId, async () => {
+        await tx
+          .select({ id: schema.games.id })
+          .from(schema.games)
+          .where(inArray(schema.games.id, [input.id, ...childIds]))
+          .orderBy(schema.games.id)
+          .for('update');
         const [parentGame] = await tx
           .select({
             id: schema.games.id,
@@ -282,18 +291,16 @@ export const mergeGameAdmin = adminMutationProcedure
           parentPlayerIds.add(score.playerId);
         }
 
-        const movedScores = await tx
-          .update(schema.gameScores)
-          .set({ gameId: parentGame.id })
-          .where(inArray(schema.gameScores.gameId, childIds))
-          .returning({ id: schema.gameScores.id });
-
-        await tx.delete(schema.games).where(inArray(schema.games.id, childIds));
+        const movedScoreCount = await mergeGameScoresInto(
+          tx,
+          parentGame.id,
+          childIds
+        );
 
         return {
           success: true,
           mergedGameCount: childIds.length,
-          movedScoreCount: movedScores.length,
+          movedScoreCount,
         } as const;
       })
     );
