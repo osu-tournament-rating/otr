@@ -165,6 +165,7 @@ export enum TeamType {
 export enum TournamentRejectionReason {
   None = 0,
   NoVerifiedMatches = 1,
+  /** Historical percentage check. Keep this value for stored decisions and audits. */
   NotEnoughVerifiedMatches = 2,
   AbnormalWinCondition = 4,
   AbnormalFormat = 8,

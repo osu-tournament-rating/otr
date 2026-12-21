@@ -68,21 +68,40 @@ describe('TournamentAutomationChecks', () => {
     expect(result).toBe(TournamentRejectionReason.None);
   });
 
-  it('returns NotEnoughVerifiedMatches when below 80%', () => {
-    const matches = Array.from({ length: 10 }, (_, index) =>
+  for (const status of [
+    VerificationStatus.PreVerified,
+    VerificationStatus.Verified,
+  ]) {
+    it(`passes with one ${VerificationStatus[status]} match out of ten`, () => {
+      const matches = Array.from({ length: 10 }, (_, index) =>
+        createMatch({
+          games: [createGame({})],
+          verificationStatus:
+            index === 9 ? status : VerificationStatus.PreRejected,
+        })
+      );
+
+      expect(checker.process(createTournament({ matches }))).toBe(
+        TournamentRejectionReason.None
+      );
+    });
+  }
+
+  it('does not count a verified match with no games as the one passing match', () => {
+    const matches = [
+      createMatch({
+        games: [],
+        verificationStatus: VerificationStatus.Verified,
+      }),
       createMatch({
         games: [createGame({})],
-        verificationStatus:
-          index < 7
-            ? VerificationStatus.PreVerified
-            : VerificationStatus.PreRejected,
-      })
+        verificationStatus: VerificationStatus.PreRejected,
+      }),
+    ];
+
+    expect(checker.process(createTournament({ matches }))).toBe(
+      TournamentRejectionReason.NoVerifiedMatches
     );
-    const tournament = createTournament({ matches });
-
-    const result = checker.process(tournament);
-
-    expect(result).toBe(TournamentRejectionReason.NotEnoughVerifiedMatches);
   });
 
   it('handles tournaments with no matches gracefully', () => {

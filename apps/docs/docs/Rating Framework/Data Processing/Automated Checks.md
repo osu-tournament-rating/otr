@@ -73,12 +73,7 @@ If no rejection reasons were applied, set status to `PreVerified`. Otherwise, se
 
 ## Tournament Checks
 
-The tournament is evaluated against the following checks in order.
-
-1. **Match Existence**: If no matches with games exist, apply `NoVerifiedMatches` rejection. Otherwise, proceed.
-1. **Verified Match Count**: If no matches are PreVerified or Verified, apply `NoVerifiedMatches` rejection. Otherwise, proceed.
-1. **Verification Threshold**: If the ratio of verified matches to total matches with games is < 80%, apply `NotEnoughVerifiedMatches` rejection. Otherwise, proceed.
-1. **Status Assignment**: If no rejection reasons were applied, set status to `PreVerified`. Otherwise, set to `PreRejected`.
+A tournament passes automated checks when at least one match has games and is `PreVerified` or `Verified`. The worker marks the tournament `PreVerified` even if all other matches fail. If no match qualifies, the worker marks the tournament `PreRejected` with `NoVerifiedMatches`.
 
 ## Rejection Reasons Reference
 
@@ -103,8 +98,8 @@ The tournament is evaluated against the following checks in order.
 | Match | `UnexpectedGameCount` | 1-2 valid games (< 3 required) |
 | Match | `NamePrefixMismatch` | Match name does not start with tournament abbreviation |
 | Match | `FailedTeamVsConversion` | Unresolved 1v1 opponents |
-| Tournament | `NoVerifiedMatches` | No matches with games or no verified matches |
-| Tournament | `NotEnoughVerifiedMatches` | Verified match ratio < 80% |
+| Tournament | `NoVerifiedMatches` | No match with games is `PreVerified` or `Verified` |
+| Tournament | `NotEnoughVerifiedMatches` | Historical reason from the former percentage rule |
 
 ## Warning Flags Reference
 
