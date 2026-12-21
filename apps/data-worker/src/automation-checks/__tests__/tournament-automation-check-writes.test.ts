@@ -262,7 +262,7 @@ describe.skipIf(!url)('TournamentAutomationCheckService writes', () => {
     expect(await scoreStatus(lowScoreId)).toBe(PreVerified);
   });
 
-  it('saves only the scores of the pre-rejected game and clears inherited reasons on recovery', async () => {
+  it('writes only the failing score and clears its own reason on recovery', async () => {
     await seed(PreVerified);
 
     await checksFor(db).processAutomationChecks(tournamentId);
@@ -274,6 +274,7 @@ describe.skipIf(!url)('TournamentAutomationCheckService writes', () => {
         updated: schema.gameScores.updated,
         rejectionReason: schema.gameScores.rejectionReason,
         osuId: schema.games.osuId,
+        gameStatus: schema.games.verificationStatus,
       })
       .from(schema.gameScores)
       .innerJoin(schema.games, eq(schema.games.id, schema.gameScores.gameId))
@@ -282,17 +283,27 @@ describe.skipIf(!url)('TournamentAutomationCheckService writes', () => {
     const saved = scores.filter((score) => score.updated !== null);
 
     expect(scores).toHaveLength(16);
-    expect(saved).toHaveLength(4);
-    for (const s of saved) {
-      expect(s.osuId).toBe(GAME_OSU_ID_BASE);
-      expect(s.verificationStatus).toBe(PreRejected);
-      expect(s.rejectionReason).toBe(
-        ScoreRejectionReason.RejectedGame |
-          (s.id === lowScoreId ? ScoreRejectionReason.ScoreBelowMinimum : 0)
-      );
-    }
-    await checksFor(db).processAutomationChecks(tournamentId);
-    const ids = saved.map((s) => s.id);
+    expect(saved).toEqual([
+      expect.objectContaining({
+        id: lowScoreId,
+        verificationStatus: PreRejected,
+        rejectionReason: ScoreRejectionReason.ScoreBelowMinimum,
+        gameStatus: PreRejected,
+      }),
+    ]);
+    const firstGame = scores.filter((s) => s.osuId === GAME_OSU_ID_BASE);
+    expect(firstGame).toHaveLength(4);
+    expect(firstGame.filter((s) => s.id !== lowScoreId)).toEqual(
+      Array(3).fill(
+        expect.objectContaining({
+          gameStatus: PreRejected,
+          verificationStatus: PreVerified,
+          rejectionReason: 0,
+          updated: null,
+        })
+      )
+    );
+    const ids = firstGame.map((s) => s.id);
     const results = async () =>
       db
         .select({
@@ -304,9 +315,9 @@ describe.skipIf(!url)('TournamentAutomationCheckService writes', () => {
         .from(schema.gameScores)
         .where(inArray(schema.gameScores.id, ids))
         .orderBy(schema.gameScores.id);
-    expect((await results()).map((s) => s.updated)).toEqual(
-      saved.sort((a, b) => a.id - b.id).map((s) => s.updated)
-    );
+    const initial = await results();
+    await checksFor(db).processAutomationChecks(tournamentId);
+    expect(await results()).toEqual(initial);
     await db
       .update(schema.gameScores)
       .set({ rawScore: 100_000 })
