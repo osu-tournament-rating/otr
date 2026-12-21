@@ -13,6 +13,7 @@ import {
   sql,
 } from 'drizzle-orm';
 
+import { resolveDuel } from '@otr/core/osu/duel';
 import { withAdminEdit } from '@otr/core/db';
 import { syncAutomaticRosterIssues } from '@otr/core/db/roster-issues';
 import * as schema from '@otr/core/db/schema';
@@ -62,6 +63,7 @@ function activePlays(db: Reader, condition: SQL) {
       team: gameScores.team,
       score: gameScores.score,
       scoreStatus: gameScores.verificationStatus,
+      scoreReason: gameScores.rejectionReason,
     })
     .from(games)
     .innerJoin(matches, eq(matches.id, games.matchId))
@@ -87,6 +89,7 @@ function eligiblePlays(
         score: s.score,
         team: s.team,
         verificationStatus: s.scoreStatus,
+        rejectionReason: s.scoreReason,
       })),
     })
   );
@@ -140,9 +143,22 @@ export async function rosterIssues(db: Reader, tournamentIds?: number[]) {
       if (solution.matches.get(row.matchId)?.status === 'confirmed')
         settled.add(row.matchId);
   }
-  return candidates.flatMap(({ decision: _decision, ...item }) =>
-    settled.has(item.matchId) ? [] : [item]
+  // Earlier checks flagged oversized games and unsupported team types.
+  // An unambiguous duel or a match with no pair cannot use a roster fix.
+  // Keep explicit holds and stale admin decisions visible.
+  const ids = candidates
+    .filter((x) => !x.decision && x.reason === 'checks')
+    .map((x) => x.matchId);
+  const byMatch = Map.groupBy(
+    ids.length ? await activePlays(db, inArray(games.matchId, ids)) : [],
+    (r) => r.matchId
   );
+  return candidates.flatMap(({ decision, ...item }) => {
+    if (settled.has(item.matchId)) return [];
+    if (item.reason !== 'checks' || decision) return [item];
+    const games = eligiblePlays(byMatch.get(item.matchId) ?? [], false);
+    return !games.length || resolveDuel(1, games) ? [] : [item];
+  });
 }
 
 type Transaction = Parameters<Parameters<DatabaseClient['transaction']>[0]>[0];

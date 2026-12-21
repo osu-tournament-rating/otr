@@ -6,6 +6,8 @@ import {
   Ruleset,
   VerificationStatus,
   MatchRejectionReason,
+  GameRejectionReason,
+  ScoreRejectionReason,
 } from '@otr/core/osu';
 import { JobQueue } from '@otr/core/jobs';
 import * as schema from '@otr/core/db/schema';
@@ -516,6 +518,83 @@ describe.skipIf(!testDatabaseUrl)('roster resolution', () => {
     await saveRoster(context(), await input());
     expect((await stored())?.rosterResolution).toEqual(sides());
   });
+  it('omits a legacy conversion flag when no pair needs an admin', async () => {
+    await db
+      .delete(schema.matchRosterIssues)
+      .where(eq(schema.matchRosterIssues.matchId, mid));
+    await db
+      .update(schema.matches)
+      .set({
+        verificationStatus: VerificationStatus.PreRejected,
+        rejectionReason:
+          MatchRejectionReason.FailedTeamVsConversion |
+          MatchRejectionReason.NoValidGames,
+      })
+      .where(eq(schema.matches.id, mid));
+    await db
+      .update(schema.games)
+      .set({
+        verificationStatus: VerificationStatus.PreRejected,
+        rejectionReason:
+          GameRejectionReason.InvalidTeamType |
+          GameRejectionReason.LobbySizeMismatch,
+      })
+      .where(eq(schema.games.matchId, mid));
+    // One real pair, one game with a third participant and one lone score.
+    await db.execute(sql`INSERT INTO game_scores(game_id,player_id,team,raw_score,placement,accuracy,max_combo,pass,legacy_perfect,is_perfect_combo,grade,mods,ruleset,legacy_total_score,verification_status,rejection_reason)
+    SELECT DISTINCT ON(game_id) game_id,${players[3]},team,3824,3,accuracy,max_combo,pass,legacy_perfect,is_perfect_combo,grade,mods,ruleset,legacy_total_score,verification_status,rejection_reason
+    FROM game_scores WHERE game_id IN (SELECT id FROM games WHERE match_id=${mid} AND osu_id=${baseId})`);
+    await db.execute(sql`UPDATE game_scores SET verification_status=${VerificationStatus.PreVerified}
+      WHERE game_id IN (SELECT id FROM games WHERE match_id=${mid})`);
+    await db
+      .update(schema.gameScores)
+      .set({
+        verificationStatus: VerificationStatus.PreRejected,
+        rejectionReason: ScoreRejectionReason.ScoreBelowMinimum,
+      })
+      .where(eq(schema.gameScores.id, sid));
+    expect(await rosterIssues(db, [tid])).toEqual([]);
+    expect((await review()).games).toHaveLength(1);
+    await db
+      .update(schema.games)
+      .set({ verificationStatus: VerificationStatus.Rejected })
+      .where(eq(schema.games.matchId, mid));
+    expect(await rosterIssues(db, [tid])).toEqual([]);
+  });
+
+  it('keeps an actionable decision after the scores inherit pre-rejection', async () => {
+    await db
+      .delete(schema.matchRosterIssues)
+      .where(eq(schema.matchRosterIssues.matchId, mid));
+    await db
+      .update(schema.matches)
+      .set({
+        verificationStatus: VerificationStatus.PreRejected,
+        rejectionReason:
+          MatchRejectionReason.FailedTeamVsConversion |
+          MatchRejectionReason.RejectedTournament,
+      })
+      .where(eq(schema.matches.id, mid));
+    await db
+      .update(schema.games)
+      .set({
+        verificationStatus: VerificationStatus.PreRejected,
+        rejectionReason:
+          GameRejectionReason.FailedTeamVsConversion |
+          GameRejectionReason.RejectedMatch,
+      })
+      .where(eq(schema.games.matchId, mid));
+    await db.execute(sql`UPDATE game_scores SET verification_status=${VerificationStatus.PreRejected}, rejection_reason=${ScoreRejectionReason.RejectedGame}
+      WHERE game_id IN (SELECT id FROM games WHERE match_id=${mid})`);
+    expect(await rosterIssues(db, [tid])).toMatchObject([
+      { matchId: mid, reason: 'checks' },
+    ]);
+    expect((await review()).games).toHaveLength(3);
+    await saveRoster(context(), await input());
+    expect((await stored())?.rosterResolution).toEqual(sides());
+    expect(await rosterIssues(db, [tid])).toEqual([]);
+  });
+
   it('does not silently drop an unsupported verified game from the preview', async () => {
     await db.execute(
       sql`UPDATE games SET team_type=${TeamType.TagTeamVs} WHERE id=(SELECT game_id FROM game_scores WHERE id=${sid})`

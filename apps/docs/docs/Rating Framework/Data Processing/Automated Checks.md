@@ -9,6 +9,8 @@ Automated checks are performed in a bottom-up hierarchical order. Child entities
 1. Match checks
 1. Tournament checks
 
+After these checks, a `PreRejected` tournament marks its undecided matches `PreRejected`. A `PreRejected` match does the same for its games, and a `PreRejected` game for its scores. The worker adds `RejectedTournament`, `RejectedMatch` or `RejectedGame` to the child's own reasons. It recalculates inherited reasons on the next run. Normal checks preserve each admin's `Verified` or `Rejected` decision.
+
 ## Score Checks
 
 Each score in each game is evaluated against the following checks in order.
@@ -63,9 +65,11 @@ Each match is evaluated against the following checks. Warning checks are applied
 A 1v1 match can include both `HeadToHead` and `TeamVs` games. The worker keeps the mode and score teams of each game. For lazer, the worker reads the mode recorded for each playlist item.
 
 1. Score checks run first. A referee who scored zero receives `ScoreBelowMinimum` and does not count as an opponent.
+1. A head-to-head game with fewer or more than two eligible players receives `LobbySizeMismatch`. A size mismatch alone does not create a roster issue.
 1. Each eligible 1v1 game must have two distinct players. Its two players are opponents. The worker checks all eligible games in the same match for teammates who faced a common opponent.
 1. The worker combines those relationships across the tournament. A player stays on one team. No two opponents can become teammates. A documented roster limit applies across all rounds.
 1. An admin's confirmed rosters and consistent native team assignments can connect otherwise separate pairs. If colors change, each game's recorded teams stay intact. Scores, slots, seeds, brackets and lobby titles do not determine the roster.
+1. The roster editor can show a pair whose scores were pre-rejected only because of the game. A score with its own rejection reason stays excluded.
 1. The worker uses a split only when no other assignment fits, apart from swapping the two side labels. If assignments conflict, multiple splits remain possible or the search reaches its limit, an admin can [[Data Verification#Resolving 1v1 rosters|review the evidence]]. Unresolved pending matches receive “Unresolved 1v1 opponents” (`FailedTeamVsConversion`) and are `PreRejected`. Normal checks preserve existing `Verified` and `Rejected` decisions.
 
 For example, Alice and Bob both face Dina in the first match. In a later match, Alice and Charlie each face Eli. Alice links all three teammates, even if Bob sat out the later match. Facing the same opponent in separate matches alone would not establish a team.

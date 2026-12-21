@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'bun:test';
 import {
   GameRejectionReason,
+  ScoreRejectionReason,
   Team,
   TeamType,
   VerificationStatus,
@@ -91,6 +92,43 @@ describe('fixed match rosters', () => {
       ])
     ).toEqual({ first: 2, second: 1, ties: 1 });
   });
+  it('excludes independent score failures when recovering a pre-rejected pair', () => {
+    const original = play(1, 1, 2);
+    const held = {
+      ...original,
+      verificationStatus: VerificationStatus.PreRejected,
+      rejectionReason:
+        GameRejectionReason.FailedTeamVsConversion |
+        GameRejectionReason.RejectedMatch,
+      scores: original.scores.map((s) => ({
+        ...s,
+        verificationStatus: VerificationStatus.PreRejected,
+        rejectionReason: ScoreRejectionReason.RejectedGame,
+      })),
+    };
+    const failing = {
+      ...held.scores[0]!,
+      playerId: 3,
+      rejectionReason:
+        ScoreRejectionReason.RejectedGame |
+        ScoreRejectionReason.ScoreBelowMinimum,
+    };
+    const good = { ...held.scores[0]!, playerId: 3 };
+    const candidates = rosterGames([
+      { ...held, scores: [...held.scores, failing] },
+      { ...held, id: 2, scores: [...held.scores, good] },
+      {
+        ...held,
+        id: 3,
+        rejectionReason:
+          GameRejectionReason.RejectedMatch |
+          GameRejectionReason.BeatmapNotPooled,
+      },
+    ]);
+    expect(candidates).toEqual([held]);
+    expect(rosterGames([held], true)).toEqual([]);
+  });
+
   it('keeps only eligible players and includes games held solely for roster issues', () => {
     const good = play(1, 1, 2);
     const held = {
