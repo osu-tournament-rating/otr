@@ -624,6 +624,49 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
     });
   });
 
+  it('holds the match without changing a verified game that conflicts with the remaining opponents', async () => {
+    const row = mixedRow();
+    const [first, ...rest] = row.matches[0]!.games;
+    first!.verificationStatus = Verified;
+    first!.gameScores[0]!.playerId = 3;
+    for (const g of rest) g.gameScores[0]!.team = Team.Red;
+    expect(await runChecks(row, false)).toMatchObject({
+      'games:201': [Verified, 0],
+      'matches:2': [PreRejected, MatchRejectionReason.FailedTeamVsConversion],
+    });
+  });
+
+  it('pre-rejects three eligible opponents even with three valid TeamVs games', async () => {
+    const row = mixedRow();
+    const [first, ...rest] = row.matches[0]!.games;
+    first!.gameScores.push(
+      scoreRow({ id: 2013, playerId: 3, gameId: 201, team: Team.NoTeam })
+    );
+    for (const g of rest) g.gameScores[0]!.team = Team.Red;
+    expect(await runChecks(row, false)).toMatchObject({
+      'game_scores:2013': [PreVerified, 0],
+      'games:201': [
+        PreRejected,
+        GameRejectionReason.LobbySizeMismatch |
+          GameRejectionReason.FailedTeamVsConversion,
+      ],
+      'matches:2': [PreRejected, MatchRejectionReason.FailedTeamVsConversion],
+    });
+  });
+
+  it('does not use an independently rejected three-player warmup to reject a valid match', async () => {
+    const row = mixedRow();
+    const [first, ...rest] = row.matches[0]!.games;
+    first!.scoringType = ScoringType.Score;
+    first!.gameScores.push(
+      scoreRow({ id: 2013, playerId: 3, gameId: 201, team: Team.NoTeam })
+    );
+    for (const g of rest) g.gameScores[0]!.team = Team.Red;
+    const result = await runChecks(row, false);
+    expect(result['games:201']![0]).toBe(PreRejected);
+    expect(result['matches:2']).toEqual([PreVerified, 0]);
+  });
+
   it('checks a new head-to-head match without rewriting any native team fields', async () => {
     const headToHeadMatch = (matchId: number, status: VerificationStatus) =>
       matchRow({

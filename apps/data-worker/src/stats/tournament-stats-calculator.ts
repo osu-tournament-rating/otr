@@ -209,9 +209,8 @@ export class TournamentStatsCalculator {
 
   /**
    * The match's rosters and player stats, or null when the rating run skips
-   * it too: no verified game with verified scores, or no rating changes.
-   * Verified games without verified scores are left out, as the rating run
-   * leaves them out. Return a failure for an ambiguous rated match so
+   * it too: no game with two verified scores, or no rating changes.
+   * Return a failure for an ambiguous rated match so
    * nothing is replaced until its participants can be established.
    */
   private processMatch(
@@ -228,7 +227,7 @@ export class TournamentStatsCalculator {
 
     const countedGames = ensureVerified(match.games)
       .map((game) => ({ ...game, scores: ensureVerified(game.scores) }))
-      .filter((game) => game.scores.length > 0);
+      .filter((game) => game.scores.length >= 2);
     if (!countedGames.length) return null;
     const duel = resolveDuel(lobbySize, countedGames);
     // Persistence replaces every verified match's rosters in a single

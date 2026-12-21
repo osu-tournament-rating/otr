@@ -12,7 +12,7 @@ import {
   addWarningFlag,
   hasInvalidMods,
   isPlaceholderDate,
-  isPreVerifiedOrVerified,
+  countValidScores,
 } from './utils';
 
 const VALID_SCORING_TYPES = [ScoringType.ScoreV2, ScoringType.Lazer];
@@ -64,6 +64,15 @@ export class GameAutomationChecks {
       this.checkTeamType(game, tournament.lobbySize)
     );
 
+    // A rejected warmup cannot establish or invalidate a pairing.
+    if (
+      rejection === GameRejectionReason.LobbySizeMismatch &&
+      tournament.lobbySize === 1 &&
+      game.teamType === TeamType.HeadToHead &&
+      countValidScores(game.scores).length > 2
+    ) {
+      rejection |= GameRejectionReason.FailedTeamVsConversion;
+    }
     return rejection;
   }
 
@@ -108,9 +117,7 @@ export class GameAutomationChecks {
       return GameRejectionReason.NoScores;
     }
 
-    const validScores = game.scores.filter((score) =>
-      isPreVerifiedOrVerified(score.verificationStatus)
-    );
+    const validScores = countValidScores(game.scores);
 
     if (validScores.length === 0) {
       this.logger?.trace('Game automation check: no valid scores', {
@@ -125,10 +132,7 @@ export class GameAutomationChecks {
         validScores[0]!.playerId !== validScores[1]!.playerId
       )
         return GameRejectionReason.None;
-      return validScores.length > 2
-        ? GameRejectionReason.LobbySizeMismatch |
-            GameRejectionReason.FailedTeamVsConversion
-        : GameRejectionReason.LobbySizeMismatch;
+      return GameRejectionReason.LobbySizeMismatch;
     }
 
     const evenScoreCount = validScores.length % 2 === 0;

@@ -330,15 +330,18 @@ export class RoomFetchService {
         });
 
         const scoringType = ScoringType.Lazer;
+        // The room describes the final setting. The referee can change it
+        // between games, and each playlist item carries its own mode.
+        const mode = playlistItem.details?.room_type ?? room.type;
         const teamType =
-          room.type === 'team_versus'
+          mode === 'team_versus'
             ? TeamType.TeamVs
-            : room.type === 'head_to_head'
+            : mode === 'head_to_head'
               ? TeamType.HeadToHead
               : undefined;
 
         if (teamType === undefined) {
-          throw new Error(`Unsupported room type: ${room.type}`);
+          throw new Error(`Unsupported room type: ${mode}`);
         }
 
         const gameValues = {
@@ -468,7 +471,7 @@ export class RoomFetchService {
 
       if (skipScore(playlistItem.id, gameId, playerId)) continue;
       const stats = score.statistics;
-      const teamColor = playlistItem.details.teams?.[osuUserId];
+      const teamColor = playlistItem.details?.teams?.[osuUserId];
       const team = convertTeam(teamColor);
       const grade = convertScoreGrade(score.rank);
       const mods = convertModsToFlags(score.mods ?? []);

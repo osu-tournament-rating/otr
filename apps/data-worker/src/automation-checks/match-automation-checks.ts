@@ -38,9 +38,7 @@ export class MatchAutomationChecks {
 
     this.applyBeatmapWarning(match);
     this.applyNameFormatWarning(match);
-    this.checkRosterIntegrity(match, tournament.lobbySize);
-
-    let rejection = MatchRejectionReason.None;
+    let rejection = this.checkRosterIntegrity(match, tournament.lobbySize);
 
     if (
       match.games.some(
@@ -221,7 +219,15 @@ export class MatchAutomationChecks {
         }))
       )
     )
-      return;
+      return MatchRejectionReason.None;
+    // A previous verification locks the game. An undecided match must
+    // still stop if that game introduces a different opponent.
+    if (
+      lobbySize === 1 &&
+      validGames.some((g) => g.teamType === TeamType.HeadToHead)
+    ) {
+      return MatchRejectionReason.FailedTeamVsConversion;
+    }
     const rosters = ensureMatchRosters({ ...match, games: validGames });
 
     if (rosterOverlaps(rosters)) {
@@ -230,6 +236,7 @@ export class MatchAutomationChecks {
         MatchWarningFlags.OverlappingRosters
       );
     }
+    return MatchRejectionReason.None;
   }
 }
 

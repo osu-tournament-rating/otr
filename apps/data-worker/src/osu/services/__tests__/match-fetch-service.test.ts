@@ -751,6 +751,7 @@ describe.skipIf(!url)('MatchFetchService fetching a stable match', () => {
       legacy: true,
     });
     await fetch();
+    await fetch();
     await runChecks();
     expect((await storedGames()).map((g) => g.teamType)).toEqual(
       Array(3).fill(TeamType.TeamVs)
@@ -1039,6 +1040,67 @@ describe.skipIf(!url)('MatchFetchService fetching a stable match', () => {
     expect(
       (await storedScores()).filter((s) => s.gameOsuId === games[0]!.osuId)
     ).toHaveLength(2);
+  });
+
+  it('keeps each lazer game mode and its teams when the room switches modes', async () => {
+    await db
+      .update(schema.matches)
+      .set({ isLazer: true })
+      .where(eq(schema.matches.id, matchId));
+    const items = STABLE_GAME_OSU_IDS.slice(0, 2).map((id, i) => ({
+      id,
+      beatmap_id: FIRST_BEATMAP_OSU_ID,
+      ruleset_id: 0,
+      required_mods: [],
+      details:
+        i === 0
+          ? { room_type: 'head_to_head', teams: null }
+          : {
+              room_type: 'team_versus',
+              teams: { [RED_PLAYER.id]: 'blue', [BLUE_PLAYER.id]: 'red' },
+            },
+      scores: [
+        stableScore(RED_PLAYER, 'red', 500000, []),
+        stableScore(BLUE_PLAYER, 'blue', 400000, []),
+      ],
+    }));
+    for (const type of ['team_versus', 'head_to_head']) {
+      const api = {
+        getRoomEvents: async () => ({
+          room: {
+            name: STABLE_PREFIX + 'room',
+            type,
+            starts_at: '2026-10-01T18:00:00Z',
+            ends_at: '2026-10-01T19:00:00Z',
+          },
+          users: [RED_PLAYER, BLUE_PLAYER],
+          events: [
+            ...items.flatMap((item, i) =>
+              ['game_started', 'game_completed'].map((event_type, j) => ({
+                event_type,
+                playlist_item_id: item.id,
+                created_at: `2026-10-01T18:0${2 * i + j}:00Z`,
+              }))
+            ),
+            { event_type: 'room_disbanded' },
+          ],
+          playlist_items: items,
+        }),
+      } as unknown as API;
+      expect(
+        await serviceFor(api).fetchAndPersist(STABLE_MATCH_OSU_ID, true)
+      ).toBe(true);
+      expect((await storedGames()).map((g) => g.teamType)).toEqual([
+        TeamType.HeadToHead,
+        TeamType.TeamVs,
+      ]);
+      expect((await storedScores()).map((s) => s.team)).toEqual([
+        Team.NoTeam,
+        Team.NoTeam,
+        Team.Blue,
+        Team.Red,
+      ]);
+    }
   });
 
   const fetchRoom = async (speed: number, users = [RED_PLAYER]) => {

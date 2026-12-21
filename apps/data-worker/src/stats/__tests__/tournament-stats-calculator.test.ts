@@ -429,6 +429,37 @@ describe('TournamentStatsCalculator', () => {
     });
   });
 
+  it('skips an incomplete verified game before resolving the opponents, like the rating run', () => {
+    const play = (id: number, players: number[]) => ({
+      ...game(
+        id,
+        10,
+        players.map((p) => score(id, p, Team.NoTeam, 10000 - p))
+      ),
+      teamType: TeamType.HeadToHead,
+    });
+    const games = [
+      play(100, [1, 2]),
+      play(101, [3]),
+      play(102, [1, 2]),
+      play(103, [2, 1]),
+    ];
+    const result = calculate({
+      ...tournamentOf(match(10, games, [1, 2])),
+      lobbySize: 1,
+    });
+    expect(result.matches[0]!.gameRosters.map((g) => g.gameId)).toEqual([
+      100, 102, 103,
+    ]);
+    expect(result.matches[0]!.playerMatchStats).toHaveLength(2);
+    expect(playerMatchStat(result, 10, 1)).toMatchObject({
+      gamesPlayed: 3,
+      gamesWon: 3,
+      won: true,
+      opponentIds: [2],
+    });
+  });
+
   it('counts a duel by player across color changes, neutral scores and draws', () => {
     const games = [
       {
