@@ -1,3 +1,4 @@
+import { confirmedRosters } from '@otr/core/osu/roster';
 import { resolveDuel } from '@otr/core/osu/duel';
 import {
   GameRejectionReason,
@@ -80,14 +81,26 @@ export class MatchAutomationChecks {
           g.rejectionReason === GameRejectionReason.LobbySizeMismatch &&
           countValidScores(g.scores).length === 2)
     );
-    if (!candidates.some((g) => g.teamType === TeamType.HeadToHead)) return;
-    const duel = resolveDuel(
+    const games = candidates.map((g) => ({
+      teamType: g.teamType,
+      scores: countValidScores(g.scores),
+    }));
+    const manual = confirmedRosters(
       tournament.lobbySize,
-      candidates.map((g) => ({
-        teamType: g.teamType,
-        scores: countValidScores(g.scores),
-      }))
+      games,
+      match.rosterResolution
     );
+    const hasHeadToHead = games.some((g) => g.teamType === TeamType.HeadToHead);
+    const duel = match.rosterResolution
+      ? manual
+      : resolveDuel(tournament.lobbySize, games);
+    const ambiguous =
+      !duel &&
+      (hasHeadToHead ||
+        candidates.some(
+          (g) => g.rejectionReason === GameRejectionReason.LobbySizeMismatch
+        ));
+    if (!duel && !ambiguous) return;
     for (const game of candidates) {
       if (game.verificationStatus === VerificationStatus.Verified) continue;
       if (
@@ -96,7 +109,11 @@ export class MatchAutomationChecks {
       ) {
         game.verificationStatus = VerificationStatus.PreVerified;
         game.rejectionReason = GameRejectionReason.None;
-      } else if (!duel && game.teamType === TeamType.HeadToHead) {
+      } else if (
+        ambiguous &&
+        (game.teamType === TeamType.HeadToHead ||
+          game.rejectionReason === GameRejectionReason.LobbySizeMismatch)
+      ) {
         game.verificationStatus = VerificationStatus.PreRejected;
         game.rejectionReason |= GameRejectionReason.FailedTeamVsConversion;
       }
@@ -210,16 +227,16 @@ export class MatchAutomationChecks {
       isPreVerifiedOrVerified(game.verificationStatus)
     );
 
-    if (
-      resolveDuel(
-        lobbySize,
-        validGames.map((game) => ({
-          teamType: game.teamType,
-          scores: countValidScores(game.scores),
-        }))
-      )
-    )
-      return MatchRejectionReason.None;
+    const games = validGames.map((game) => ({
+      teamType: game.teamType,
+      scores: countValidScores(game.scores),
+    }));
+    if (match.rosterResolution && lobbySize === 1) {
+      return confirmedRosters(lobbySize, games, match.rosterResolution)
+        ? MatchRejectionReason.None
+        : MatchRejectionReason.FailedTeamVsConversion;
+    }
+    if (resolveDuel(lobbySize, games)) return MatchRejectionReason.None;
     // A previous verification locks the game. An undecided match must
     // still stop if that game introduces a different opponent.
     if (

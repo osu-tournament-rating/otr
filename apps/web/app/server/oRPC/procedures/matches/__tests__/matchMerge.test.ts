@@ -127,6 +127,26 @@ describe.skipIf(!url)('match merges', () => {
       context: { db, session },
     });
 
+  it('sends a merged roster decision and an existing issue to the surviving match', async () => {
+    const [parent, child, grandchild] = matchIds as [number, number, number];
+    await db
+      .update(schema.tournaments)
+      .set({ lobbySize: 1 })
+      .where(eq(schema.tournaments.id, tournamentId));
+    await db
+      .update(schema.matches)
+      .set({ rosterResolution: [[1], [2]] })
+      .where(eq(schema.matches.id, grandchild));
+    const queued = () =>
+      db
+        .select({ matchId: schema.matchRosterIssues.matchId })
+        .from(schema.matchRosterIssues)
+        .where(inArray(schema.matchRosterIssues.matchId, matchIds));
+    await merge(child, [grandchild]);
+    expect(await queued()).toEqual([{ matchId: child }]);
+    await merge(parent, [child]);
+    expect(await queued()).toEqual([{ matchId: parent }]);
+  });
   it('lists merged matches on the match that took their games, including earlier merges into a child', async () => {
     const [parent, child, grandchild] = matchIds as [number, number, number];
 

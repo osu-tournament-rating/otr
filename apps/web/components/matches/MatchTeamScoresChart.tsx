@@ -51,9 +51,13 @@ const SERIES = [
   { key: 'secondScore', label: 'Blue team', color: getTeamColor(Team.Blue) },
 ] as const;
 
+type ChartSide = number | readonly number[];
+const onSide = (id: number, side: ChartSide) =>
+  typeof side === 'number' ? side === id : side.includes(id);
+
 export function buildTeamScoreChartData(
   games: Game[] | undefined,
-  playerIds?: readonly [number, number]
+  playerIds?: readonly [ChartSide, ChartSide]
 ): TeamScoreChartPoint[] {
   if (!games?.length) return [];
 
@@ -67,10 +71,12 @@ export function buildTeamScoreChartData(
     );
     if (verifiedScores.length < 2) return [];
     const firstScores = verifiedScores.filter((score) =>
-      playerIds ? score.playerId === playerIds[0] : score.team === Team.Red
+      playerIds ? onSide(score.playerId, playerIds[0]) : score.team === Team.Red
     );
     const secondScores = verifiedScores.filter((score) =>
-      playerIds ? score.playerId === playerIds[1] : score.team === Team.Blue
+      playerIds
+        ? onSide(score.playerId, playerIds[1])
+        : score.team === Team.Blue
     );
 
     if (playerIds && (firstScores.length !== 1 || secondScores.length !== 1))
@@ -153,7 +159,7 @@ export default function MatchTeamScoresChart({
   games,
   duel,
 }: {
-  duel?: readonly [{ id: number; name: string }, { id: number; name: string }];
+  duel?: ReturnType<typeof import('./MatchStatsUtils').duelParticipants>;
   games: Game[] | undefined;
 }) {
   const isNarrow = useIsNarrowChart();
@@ -161,7 +167,9 @@ export default function MatchTeamScoresChart({
     () =>
       buildTeamScoreChartData(
         games,
-        duel ? [duel[0].id, duel[1].id] : undefined
+        duel
+          ? [duel[0].ids ?? duel[0].id, duel[1].ids ?? duel[1].id]
+          : undefined
       ),
     [games, duel]
   );
@@ -173,7 +181,10 @@ export default function MatchTeamScoresChart({
       }))
     : SERIES;
   const labels = duel ? duel.map((player) => player.name) : ['Red', 'Blue'];
-  const title = duel ? 'Player score progression' : 'Team score progression';
+  const byPlayer = duel && !duel[0].ids;
+  const title = byPlayer
+    ? 'Player score progression'
+    : 'Team score progression';
 
   const xTicks = useMemo(() => {
     const numbers = chartData.map((point) => point.mapNumber);
@@ -224,7 +235,7 @@ export default function MatchTeamScoresChart({
           config={{}}
           className="aspect-auto h-60 w-full sm:h-72"
           role="img"
-          aria-label={`Line chart of verified ${duel ? 'player' : 'team'} scores. ${labels[0]} won ${count('first')}, ${labels[1]} won ${count('second')}, and ${formatCountOf(ties, 'game')} ${ties === 1 ? 'was' : 'were'} tied.`}
+          aria-label={`Line chart of verified ${byPlayer ? 'player' : 'team'} scores. ${labels[0]} won ${count('first')}, ${labels[1]} won ${count('second')}, and ${formatCountOf(ties, 'game')} ${ties === 1 ? 'was' : 'were'} tied.`}
         >
           <LineChart data={chartData} margin={CHART_MARGIN}>
             <CartesianGrid {...chartGridProps} />

@@ -1,3 +1,8 @@
+import {
+  rosterReview,
+  resolveRoster,
+  listRosterIssues,
+} from './procedures/matches/rosterProcedures';
 import { listCorrections } from './procedures/correctionsProcedure';
 import { os } from '@orpc/server';
 
@@ -135,6 +140,7 @@ const base = os.$context<InitialContext>();
 export const router = base.router({
   listCorrections,
   admin: {
+    listRosterIssues,
     massEnqueue,
     jobs: {
       summary: getJobSummary,
@@ -184,6 +190,8 @@ export const router = base.router({
     get: getMatch,
     getMerge: getMatchMerge,
     admin: {
+      rosterReview,
+      resolveRoster,
       update: updateMatchAdmin,
       delete: deleteMatchAdmin,
       deletePlayerScores: deleteMatchPlayerScoresAdmin,

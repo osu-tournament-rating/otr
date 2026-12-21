@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'bun:test';
 import { TournamentStatsCalculator } from '../tournament-stats-calculator';
 import { TournamentStatsService } from '../tournament-stats-service';
 import type { StatsCalculationFailure, StatsTournament } from '../types';
@@ -337,7 +344,34 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
       .where(inArray(schema.players.osuId, seedOsuIds));
   };
 
-  beforeAll(removeSeed);
+  // Share the immutable tournament. Reset its matches and participants for
+  // every case, without allocating another tournament ID in the shared DB.
+  let tournament: { id: number };
+  beforeAll(async () => {
+    await removeSeed();
+    const [fixture] = await db
+      .insert(schema.tournaments)
+      .values({
+        name: SEED_NAME,
+        abbreviation: 'TSS',
+        forumUrl: `https://osu.ppy.sh/community/forums/topics/${SEED_OSU_ID}`,
+        rankRangeLowerBound: 1,
+        ruleset: Ruleset.Osu,
+        lobbySize: 1,
+        verificationStatus: VerificationStatus.Verified,
+      })
+      .returning({ id: schema.tournaments.id });
+
+    tournament = fixture!;
+  });
+  beforeEach(async () => {
+    await db
+      .delete(schema.matches)
+      .where(eq(schema.matches.tournamentId, tournament.id));
+    await db
+      .delete(schema.players)
+      .where(inArray(schema.players.osuId, seedOsuIds));
+  });
   afterAll(async () => {
     await removeSeed();
     await pool.end();
@@ -362,6 +396,165 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
     playerId,
   });
 
+  const seedDuelMatches = async () => {
+    const players = await db
+      .insert(schema.players)
+      .values(seedOsuIds.map((osuId) => ({ osuId, username: 'queue' + osuId })))
+      .returning();
+    const matches = await db
+      .insert(schema.matches)
+      .values(
+        seedOsuIds.map((osuId) => ({
+          osuId,
+          tournamentId: tournament.id,
+          verificationStatus: VerificationStatus.Verified,
+        }))
+      )
+      .returning();
+    const games = await db
+      .insert(schema.games)
+      .values(
+        matches.map((m, i) => ({
+          osuId: seedOsuIds[i]!,
+          ruleset: Ruleset.Osu,
+          scoringType: 3,
+          teamType: TeamType.TeamVs,
+          mods: 0,
+          matchId: m.id,
+          verificationStatus: VerificationStatus.Verified,
+        }))
+      )
+      .returning();
+    await db
+      .insert(schema.gameScores)
+      .values(
+        games.flatMap((g) =>
+          players.map((p) => verifiedScore(g.id, p.id, Team.Blue))
+        )
+      );
+    const ratings = await db
+      .insert(schema.playerRatings)
+      .values(
+        players.map((p) => ({
+          playerId: p.id,
+          ruleset: Ruleset.Osu,
+          rating: 1000,
+          volatility: 100,
+          percentile: 50,
+          globalRank: 1,
+          countryRank: 1,
+        }))
+      )
+      .returning();
+    await db.insert(schema.ratingAdjustments).values(
+      matches.flatMap((m, i) =>
+        ratings.map((r) => ({
+          adjustmentType: RatingAdjustmentType.Match,
+          ruleset: Ruleset.Osu,
+          timestamp: '2026-01-0' + (i + 1) + 'T00:00:00Z',
+          ratingBefore: 1000,
+          ratingAfter: 1010,
+          volatilityBefore: 100,
+          volatilityAfter: 99,
+          playerRatingId: r.id,
+          playerId: r.playerId,
+          matchId: m.id,
+        }))
+      )
+    );
+    await db.insert(schema.matchRosters).values({
+      matchId: matches[0]!.id,
+      team: Team.Red,
+      roster: [players[0]!.id],
+      score: 1,
+    });
+    const service = new TournamentStatsService({
+      db,
+      logger: noopLogger,
+      calculator: new TournamentStatsCalculator(),
+    });
+    const ids = matches.map((m) => m.id);
+    return { players, ids, service };
+  };
+
+  it('lets a roster save finish locking its match while statistics wait for the tournament', async () => {
+    const { players, ids } = await seedDuelMatches();
+    await db
+      .update(schema.matches)
+      .set({ rosterResolution: [[players[0]!.id], [players[1]!.id]] })
+      .where(inArray(schema.matches.id, ids));
+    const admin = await pool.connect();
+    const worker = await pool.connect();
+    try {
+      const pid = (await worker.query('SELECT pg_backend_pid() AS pid')).rows[0]
+        .pid;
+      const service = new TournamentStatsService({
+        db: drizzle(worker, { schema: dbSchema }) as unknown as DatabaseClient,
+        logger: noopLogger,
+        calculator: new TournamentStatsCalculator(),
+      });
+      await admin.query('BEGIN');
+      await admin.query('SELECT id FROM tournaments WHERE id=$1 FOR UPDATE', [
+        tournament.id,
+      ]);
+      const writing = service.processTournamentStats(tournament.id);
+      try {
+        const deadline = Date.now() + 3000;
+        while (
+          !(
+            await admin.query(
+              'SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting',
+              [pid]
+            )
+          ).rows[0].waiting
+        ) {
+          if (Date.now() > deadline)
+            throw new Error('Statistics did not wait for the tournament');
+        }
+        const locked = await admin.query(
+          'SELECT id FROM matches WHERE tournament_id=$1 FOR UPDATE NOWAIT',
+          [tournament.id]
+        );
+        expect(locked.rowCount).toBe(2);
+      } finally {
+        await admin.query('ROLLBACK');
+        expect(await writing).toEqual({ status: 'processed' });
+      }
+    } finally {
+      worker.release();
+      admin.release();
+    }
+  });
+
+  it('queues every ambiguous rated match and keeps previous results until all are resolved', async () => {
+    const { players, ids, service } = await seedDuelMatches();
+    const queued = async () =>
+      db
+        .select({ matchId: schema.matchRosterIssues.matchId })
+        .from(schema.matchRosterIssues)
+        .where(inArray(schema.matchRosterIssues.matchId, ids))
+        .orderBy(schema.matchRosterIssues.matchId);
+    const stored = async () =>
+      db
+        .select()
+        .from(schema.matchRosters)
+        .where(inArray(schema.matchRosters.matchId, ids));
+    const previous = await stored();
+    expect((await service.processTournamentStats(tournament.id)).status).toBe(
+      'failed'
+    );
+    expect(await queued()).toEqual(ids.map((matchId) => ({ matchId })));
+    expect(await stored()).toEqual(previous);
+    await db
+      .update(schema.matches)
+      .set({ rosterResolution: [[players[0]!.id], [players[1]!.id]] })
+      .where(inArray(schema.matches.id, ids));
+    expect((await service.processTournamentStats(tournament.id)).status).toBe(
+      'processed'
+    );
+    expect(await queued()).toEqual([]);
+    expect(await stored()).toHaveLength(4);
+  });
   it('clears the rosters and stats left on a match it skips', async () => {
     const [red, blue] = await db
       .insert(schema.players)
@@ -369,24 +562,12 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
         seedOsuIds.map((osuId) => ({ osuId, username: `stats-${osuId}` }))
       )
       .returning({ id: schema.players.id });
-    const [tournament] = await db
-      .insert(schema.tournaments)
-      .values({
-        name: SEED_NAME,
-        abbreviation: 'TSS',
-        forumUrl: `https://osu.ppy.sh/community/forums/topics/${SEED_OSU_ID}`,
-        rankRangeLowerBound: 1,
-        ruleset: Ruleset.Osu,
-        lobbySize: 1,
-        verificationStatus: VerificationStatus.Verified,
-      })
-      .returning({ id: schema.tournaments.id });
     const [rated, emptied] = await db
       .insert(schema.matches)
       .values(
         seedOsuIds.map((osuId) => ({
           osuId,
-          tournamentId: tournament!.id,
+          tournamentId: tournament.id,
           verificationStatus: VerificationStatus.Verified,
         }))
       )
@@ -478,7 +659,7 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
       logger: noopLogger,
       calculator: new TournamentStatsCalculator(),
     });
-    expect(await service.processTournamentStats(tournament!.id)).toEqual({
+    expect(await service.processTournamentStats(tournament.id)).toEqual({
       status: 'processed',
     });
 

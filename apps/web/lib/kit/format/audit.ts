@@ -58,6 +58,7 @@ export type AuditValueFormat =
   | { kind: 'id' }
   | { kind: 'idList' }
   | { kind: 'excludedPlays' }
+  | { kind: 'rosterResolution' }
   | { kind: 'timestamp' }
   | { kind: 'duration' }
   | { kind: 'boolean' }
@@ -142,6 +143,7 @@ export const AUDIT_FIELDS: Readonly<
     created: shared.created,
   },
   [AuditEntityType.Match]: {
+    rosterResolution: field('Roster resolution', { kind: 'rosterResolution' }),
     excludedPlays: field('Excluded plays', { kind: 'excludedPlays' }),
     osuId: shared.osuId,
     name: field('Name', text),
@@ -386,6 +388,18 @@ function formatWith(
       // With seconds, so a correction of a few seconds never reads as no change.
       return typeof value === 'string' || typeof value === 'number'
         ? formatTimestamp(value, { seconds: true, empty: formatLoose(value) })
+        : formatLoose(value);
+    case 'rosterResolution':
+      return Array.isArray(value) &&
+        value.length === 2 &&
+        value.every(
+          (side) => Array.isArray(side) && side.every(Number.isInteger)
+        )
+        ? value
+            .map((side) =>
+              side.map((id: number) => `#${formatId(id)}`).join(', ')
+            )
+            .join(' vs ')
         : formatLoose(value);
     case 'excludedPlays':
       return Array.isArray(value)

@@ -1,3 +1,4 @@
+import { confirmedRosters, type RosterSides } from '@otr/core/osu/roster';
 import { resolveDuel } from '@otr/core/osu/duel';
 import { Team, TeamType, VerificationStatus } from '@otr/core/osu';
 
@@ -92,15 +93,15 @@ const generateGameRosters = (game: StatsGame, scores: StatsScore[]) => {
 const generateMatchRosters = (
   matchId: number,
   gameResults: GameProcessingResult[],
-  duel: readonly [number, number] | null
+  sides: RosterSides | null
 ) => {
-  if (duel) {
-    return duel.map((playerId) => ({
+  if (sides) {
+    return sides.map((roster) => ({
       matchId,
       team: Team.NoTeam,
-      roster: [playerId],
-      score: gameResults.filter((g) =>
-        g.winningRoster?.roster.includes(playerId)
+      roster,
+      score: gameResults.filter(
+        (g) => g.winningRoster && roster.includes(g.winningRoster.roster[0]!)
       ).length,
     }));
   }
@@ -169,6 +170,7 @@ export class TournamentStatsCalculator {
 
     const matchResults: MatchProcessingResult[] = [];
     const skippedMatchIds: number[] = [];
+    const unresolvedMatchIds: number[] = [];
     let totalPlayerMatchStats = 0;
 
     for (const match of verifiedMatches) {
@@ -178,11 +180,22 @@ export class TournamentStatsCalculator {
         continue;
       }
 
-      if ('errorMessage' in matchResult) return matchResult;
+      if ('errorMessage' in matchResult) {
+        if (!matchResult.unresolvedMatchIds) return matchResult;
+        unresolvedMatchIds.push(...matchResult.unresolvedMatchIds);
+        continue;
+      }
       matchResults.push(matchResult);
       totalPlayerMatchStats += matchResult.playerMatchStats.length;
     }
 
+    if (unresolvedMatchIds.length) {
+      return {
+        success: false,
+        unresolvedMatchIds,
+        errorMessage: `Cannot determine the opponents for verified match ${unresolvedMatchIds.join(', ')}`,
+      };
+    }
     if (matchResults.length === 0) {
       return {
         success: false,
@@ -229,27 +242,39 @@ export class TournamentStatsCalculator {
       .map((game) => ({ ...game, scores: ensureVerified(game.scores) }))
       .filter((game) => game.scores.length >= 2);
     if (!countedGames.length) return null;
+    const manual = confirmedRosters(
+      lobbySize,
+      countedGames,
+      match.rosterResolution
+    );
     const duel = resolveDuel(lobbySize, countedGames);
+    const sides: RosterSides | null =
+      manual ?? (duel ? [[duel[0]], [duel[1]]] : null);
     // Persistence replaces every verified match's rosters in a single
     // transaction. Skipping an unresolved rated match would erase its stats.
     if (
-      !duel &&
-      (countedGames.some((g) => g.teamType === TeamType.HeadToHead) ||
-        (lobbySize === 1 &&
-          countedGames.every(
-            (g) =>
-              g.scores.length === 2 && g.scores[0]!.team === g.scores[1]!.team
-          )))
+      (lobbySize === 1 && match.rosterResolution && !manual) ||
+      (!sides &&
+        (countedGames.some((g) => g.teamType === TeamType.HeadToHead) ||
+          (lobbySize === 1 &&
+            countedGames.some(
+              (g) =>
+                g.teamType === TeamType.TeamVs &&
+                g.scores.length === 2 &&
+                (g.scores[0]!.team === g.scores[1]!.team ||
+                  g.scores.some((s) => s.team === Team.NoTeam))
+            ))))
     ) {
       return {
         success: false,
+        unresolvedMatchIds: [match.id],
         errorMessage: `Cannot determine the opponents for verified match ${match.id}`,
       };
     }
     const gameResults = countedGames.map((game) =>
-      this.processGame(game, duel !== null)
+      this.processGame(game, sides !== null)
     );
-    const matchRosters = generateMatchRosters(match.id, gameResults, duel);
+    const matchRosters = generateMatchRosters(match.id, gameResults, sides);
     const playerMatchStats = this.generatePlayerMatchStatistics(
       match,
       countedGames,

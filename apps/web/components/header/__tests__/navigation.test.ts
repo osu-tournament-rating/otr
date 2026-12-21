@@ -83,6 +83,7 @@ describe('getNavEntries', () => {
       ['Admin', '/admin'],
       ['Reports', '/admin/reports'],
       ['Jobs', '/admin/jobs'],
+      ['Roster issues', '/admin/rosters'],
     ]);
     expect(admin.notification).toBeUndefined();
   });

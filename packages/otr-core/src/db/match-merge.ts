@@ -1,6 +1,17 @@
-import { and, count, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
+import { MatchRejectionReason } from '../osu/enums';
 import * as relations from './relations';
 import * as schema from './schema';
 import { syncTournamentDateRange } from './sync-tournament-date-range';
@@ -36,6 +47,32 @@ export async function mergeMatchesInto(
   }
 
   const childIds = children.map((child) => child.id);
+
+  // The children keep their audit history. Their roster choices applied to
+  // a different set of games, so send the combined match back to the queue.
+  const [review] = await db
+    .select({ id: schema.matches.id })
+    .from(schema.matches)
+    .leftJoin(
+      schema.matchRosterIssues,
+      eq(schema.matches.id, schema.matchRosterIssues.matchId)
+    )
+    .where(
+      and(
+        inArray(schema.matches.id, [parentMatchId, ...childIds]),
+        or(
+          isNotNull(schema.matches.rosterResolution),
+          isNotNull(schema.matchRosterIssues.matchId),
+          sql`(${schema.matches.rejectionReason} & ${MatchRejectionReason.FailedTeamVsConversion}) <> 0`
+        )
+      )
+    )
+    .limit(1);
+  if (review)
+    await db
+      .insert(schema.matchRosterIssues)
+      .values({ matchId: parentMatchId, reason: 'merge' })
+      .onConflictDoNothing();
 
   const movedGames = await db
     .update(schema.games)

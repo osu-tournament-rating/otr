@@ -604,6 +604,80 @@ describe('TournamentStatsCalculator', () => {
     ).toBe(false);
   });
 
+  it('holds a rotating 1v1 with one same-color map instead of adding opponents as teammates', () => {
+    const t = tournamentOf(
+      match(
+        10,
+        [
+          game(100, 10, [
+            score(100, 1, Team.Red, 4000),
+            score(100, 2, Team.Blue, 6000),
+          ]),
+          game(101, 10, [
+            score(101, 3, Team.Blue, 7000),
+            score(101, 2, Team.Blue, 6000),
+          ]),
+        ],
+        [1, 2, 3]
+      )
+    );
+    expect(
+      new TournamentStatsCalculator().calculateAllStatistics({
+        ...t,
+        lobbySize: 1,
+      })
+    ).toMatchObject({ success: false, unresolvedMatchIds: [10] });
+  });
+  it('scores confirmed 1v1 rosters across substitutions without editing source teams', () => {
+    const games = [
+      {
+        ...game(100, 10, [
+          score(100, 1, Team.NoTeam, 7000),
+          score(100, 3, Team.NoTeam, 4000),
+        ]),
+        teamType: TeamType.HeadToHead,
+      },
+      game(101, 10, [
+        score(101, 2, Team.Blue, 8000),
+        score(101, 4, Team.Blue, 4000),
+      ]),
+      {
+        ...game(102, 10, [
+          score(102, 2, Team.NoTeam, 2000),
+          score(102, 3, Team.NoTeam, 5000),
+        ]),
+        teamType: TeamType.HeadToHead,
+      },
+    ];
+    const series = {
+      ...match(10, games, [1, 2, 3, 4]),
+      rosterResolution: [
+        [1, 2],
+        [3, 4],
+      ] as [number[], number[]],
+    };
+    const original = structuredClone(games);
+    const result = calculate({ ...tournamentOf(series), lobbySize: 1 });
+    const expectedRosters = [
+      { matchId: 10, team: Team.NoTeam, roster: [1, 2], score: 2 },
+      { matchId: 10, team: Team.NoTeam, roster: [3, 4], score: 1 },
+    ];
+    expect(result.matches[0]?.matchRosters).toEqual(expectedRosters);
+    expect(playerMatchStat(result, 10, 2)).toMatchObject({
+      teammateIds: [1],
+      opponentIds: [3, 4],
+      gamesWon: 1,
+      gamesLost: 1,
+      won: true,
+    });
+    expect(playerMatchStat(result, 10, 4)).toMatchObject({
+      won: false,
+      teammateIds: [3],
+      opponentIds: [1, 2],
+    });
+    expect(games).toEqual(original);
+  });
+
   it('stops before replacing tournament results when a rated HeadToHead match has ambiguous players', () => {
     const play = (id: number, a: number, b: number) => ({
       ...game(id, 10, [

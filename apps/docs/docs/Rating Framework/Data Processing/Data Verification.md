@@ -26,7 +26,17 @@ The other common reason is that the beatmap was detected not to be in the list o
 
 At any point in this process, individual games or matches falling under the exceptions detailed in the [[Tournament Approval#Acceptance criteria|acceptance criteria]] may also be additionally verified or rejected, and appropriate admin note documentation will always be provided in such cases.
 
-Finally, any remaining `PreVerified` data is marked as `Verified`, and any remaining `PreRejected` data is marked as `Rejected`.
+When an admin selects **Accept pre-verification statuses**, `PreVerified` items become `Verified` and `PreRejected` items become `Rejected`. A confirmed rejection also rejects every child of that item, including children that passed their own checks. For example, rejecting a game rejects all of its scores.
+
+### Resolving 1v1 rosters
+
+The [roster queue](https://otr.stagec.net/admin/rosters) lists matches with unresolved opponents. Admins can also open the issue count on a tournament's Matches tab. A roster issue is separate from the verification status.
+
+1. Select **Resolve rosters** and check the eligible games against the tournament sheet. If a game has an extra player or a missing score, correct the game first.
+1. For two players, select **Confirm opponents**. When players rotate, choose the team of each named player. Players who shared an opponent in that match appear together automatically.
+1. Check the teams and the result, then select **Save rosters**. If the sheet does not establish a player's team, leave the match in the queue.
+
+Saving records the decision in the match audit log. It preserves the score colors and verification decisions. The worker runs checks for pending matches and updates statistics for verified results. **Clear decision** returns the match to the queue.
 
 ### Restricted player data
 

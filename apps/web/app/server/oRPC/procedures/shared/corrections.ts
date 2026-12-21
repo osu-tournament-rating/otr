@@ -44,7 +44,7 @@ export async function readCorrections(
     FULL JOIN (SELECT * FROM ${sources} WHERE object_id=${id}) s USING(object_id,field)
     JOIN ${table} o ON o.id=coalesce(s.object_id,e.object_id)
     LEFT JOIN ${audits} a ON a.id=s.audit_id
-    WHERE o.id=${id} AND field NOT IN ('placement','rejection_reason','score_override')
+    WHERE o.id=${id} AND field NOT IN ('roster_resolution','placement','rejection_reason','score_override')
     ORDER BY field`);
   return result.rows;
 }

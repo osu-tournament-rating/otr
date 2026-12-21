@@ -5,7 +5,12 @@ import { Pool } from 'pg';
 
 import { dbSchema } from '@otr/core/db';
 import * as schema from '@otr/core/db/schema';
-import { Ruleset, Team, VerificationStatus } from '@otr/core/osu';
+import {
+  Ruleset,
+  Team,
+  VerificationStatus,
+  ScoreRejectionReason,
+} from '@otr/core/osu';
 
 import type { DatabaseClient } from '../../db';
 import type { Logger } from '../../logging/logger';
@@ -257,7 +262,7 @@ describe.skipIf(!url)('TournamentAutomationCheckService writes', () => {
     expect(await scoreStatus(lowScoreId)).toBe(PreVerified);
   });
 
-  it('saves only the results that changed', async () => {
+  it('writes only the failing score and clears its own reason on recovery', async () => {
     await seed(PreVerified);
 
     await checksFor(db).processAutomationChecks(tournamentId);
@@ -267,6 +272,9 @@ describe.skipIf(!url)('TournamentAutomationCheckService writes', () => {
         id: schema.gameScores.id,
         verificationStatus: schema.gameScores.verificationStatus,
         updated: schema.gameScores.updated,
+        rejectionReason: schema.gameScores.rejectionReason,
+        osuId: schema.games.osuId,
+        gameStatus: schema.games.verificationStatus,
       })
       .from(schema.gameScores)
       .innerJoin(schema.games, eq(schema.games.id, schema.gameScores.gameId))
@@ -279,8 +287,45 @@ describe.skipIf(!url)('TournamentAutomationCheckService writes', () => {
       expect.objectContaining({
         id: lowScoreId,
         verificationStatus: PreRejected,
+        rejectionReason: ScoreRejectionReason.ScoreBelowMinimum,
+        gameStatus: PreRejected,
       }),
     ]);
+    const firstGame = scores.filter((s) => s.osuId === GAME_OSU_ID_BASE);
+    expect(firstGame).toHaveLength(4);
+    expect(firstGame.filter((s) => s.id !== lowScoreId)).toEqual(
+      Array(3).fill(
+        expect.objectContaining({
+          gameStatus: PreRejected,
+          verificationStatus: PreVerified,
+          rejectionReason: 0,
+          updated: null,
+        })
+      )
+    );
+    const ids = firstGame.map((s) => s.id);
+    const results = async () =>
+      db
+        .select({
+          id: schema.gameScores.id,
+          status: schema.gameScores.verificationStatus,
+          reason: schema.gameScores.rejectionReason,
+          updated: schema.gameScores.updated,
+        })
+        .from(schema.gameScores)
+        .where(inArray(schema.gameScores.id, ids))
+        .orderBy(schema.gameScores.id);
+    const initial = await results();
+    await checksFor(db).processAutomationChecks(tournamentId);
+    expect(await results()).toEqual(initial);
+    await db
+      .update(schema.gameScores)
+      .set({ rawScore: 100_000 })
+      .where(eq(schema.gameScores.id, lowScoreId));
+    await checksFor(db).processAutomationChecks(tournamentId);
+    expect((await results()).map((s) => [s.status, s.reason])).toEqual(
+      Array(4).fill([PreVerified, 0])
+    );
   });
 
   it('writes nothing when no result changes', async () => {

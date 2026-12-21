@@ -100,16 +100,21 @@ export function getTournamentRowLabel(
  */
 export default function TournamentListRow({
   tournament,
+  issueCount = 0,
 }: {
   tournament: TournamentListItem;
+  issueCount?: number;
 }) {
   const notInRatings = isNotInRatingsYet(tournament.verificationStatus);
   const noteCount = tournament.adminNotes.length;
 
   return (
     <RowListItem
-      href={`/tournaments/${tournament.id}`}
-      linkLabel={getTournamentRowLabel(tournament)}
+      href={`/tournaments/${tournament.id}${issueCount ? '?tab=matches' : ''}`}
+      linkLabel={
+        getTournamentRowLabel(tournament) +
+        (issueCount ? ', ' + formatCountOf(issueCount, 'roster issue') : '')
+      }
       data-testid="tournament-list-item"
     >
       <div
@@ -184,9 +189,14 @@ export default function TournamentListRow({
               />
             )}
           </div>
-          {(notInRatings || tournament.isLazer) && (
+          {(notInRatings || tournament.isLazer || issueCount > 0) && (
             <div className="mt-1 flex flex-wrap items-center gap-2 pl-6">
               <NotInRatings status={tournament.verificationStatus} />
+              {issueCount > 0 && (
+                <Badge size="sm" tone="warning">
+                  {formatCountOf(issueCount, 'roster issue')}
+                </Badge>
+              )}
               {tournament.isLazer && (
                 <Badge variant="outline" size="sm">
                   lazer

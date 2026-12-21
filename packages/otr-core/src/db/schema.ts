@@ -18,6 +18,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql, type SQL } from 'drizzle-orm';
 
+import type { RosterSides } from '../osu/roster';
 import type { LazerMod } from '../osu/lazer-mods';
 
 const tsVector = customType<{ data: string }>({
@@ -1146,6 +1147,8 @@ export const matches = pgTable(
     rejectionReason: integer('rejection_reason').default(0).notNull(),
     warningFlags: integer('warning_flags').default(0).notNull(),
     isLazer: boolean('is_lazer').default(false).notNull(),
+    // The ordinary match audit records the exact sides, actor and time.
+    rosterResolution: jsonb('roster_resolution').$type<RosterSides>(),
     tournamentId: integer('tournament_id').notNull(),
     submittedByUserId: integer('submitted_by_user_id'),
     verifiedByUserId: integer('verified_by_user_id'),
@@ -2536,4 +2539,16 @@ export const legacyRefetches = pgTable('legacy_refetches', {
     games: number[];
     scores: { osuGameId: number; playerId: number }[];
   }>(),
+});
+
+// Only unresolved decisions are queued. The permanent history stays in
+// match_audits. Deleting a match drops its queue entry.
+export const matchRosterIssues = pgTable('match_roster_issues', {
+  matchId: integer('match_id')
+    .primaryKey()
+    .references(() => matches.id, { onDelete: 'cascade' }),
+  reason: text().notNull(),
+  created: timestamp({ withTimezone: true, mode: 'string' })
+    .defaultNow()
+    .notNull(),
 });
