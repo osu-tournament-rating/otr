@@ -1,8 +1,8 @@
+import { resolveDuel } from '@otr/core/osu/duel';
 import {
   GameRejectionReason,
   MatchRejectionReason,
   MatchWarningFlags,
-  Team,
   TeamType,
   VerificationStatus,
 } from '@otr/core/osu';
@@ -11,6 +11,7 @@ import type { AutomationMatch, AutomationTournament } from './types';
 import { ensureMatchRosters, rosterOverlaps } from './rosters-helper';
 import {
   addWarningFlag,
+  countValidScores,
   isPlaceholderDate,
   isPreVerifiedOrVerified,
 } from './utils';
@@ -37,10 +38,17 @@ export class MatchAutomationChecks {
 
     this.applyBeatmapWarning(match);
     this.applyNameFormatWarning(match);
-    this.checkRosterIntegrity(match);
+    let rejection = this.checkRosterIntegrity(match, tournament.lobbySize);
 
-    let rejection = MatchRejectionReason.None;
-
+    if (
+      match.games.some(
+        (g) =>
+          g.verificationStatus === VerificationStatus.PreRejected &&
+          (g.rejectionReason & GameRejectionReason.FailedTeamVsConversion) !== 0
+      )
+    ) {
+      rejection |= MatchRejectionReason.FailedTeamVsConversion;
+    }
     rejection |= this.checkEndTime(match);
     rejection |= this.checkGameCounts(match);
     rejection |= this.checkNamePrefix(match, tournament);
@@ -59,75 +67,40 @@ export class MatchAutomationChecks {
     return rejection;
   }
 
-  performHeadToHeadConversion(
-    match: AutomationMatch,
-    tournament: AutomationTournament
-  ): void {
-    if (tournament.lobbySize !== 1) {
-      this.logger?.trace('Skipping head-to-head conversion due to lobby size', {
-        matchId: match.id,
-        lobbySize: tournament.lobbySize,
-      });
-      return;
-    }
-
-    const eligibleGames = match.games.filter((game) => {
-      if (game.protectedTeams || game.teamType !== TeamType.HeadToHead) {
-        return false;
-      }
-
-      if (game.verificationStatus === VerificationStatus.Rejected) {
-        return false;
-      }
-
-      const playableScores = game.scores.filter(
-        (score) => score.verificationStatus !== VerificationStatus.Rejected
-      );
-
-      return (
-        playableScores.length === HeadToHeadConstants.ExpectedPlayerCount ||
-        playableScores.length === 1
-      );
-    });
-
-    if (eligibleGames.length === 0) {
-      this.logger?.trace('No head-to-head games eligible for conversion', {
-        matchId: match.id,
-      });
-      return;
-    }
-
-    const uniquePlayerIds = Array.from(
-      new Set(
-        match.games
-          .flatMap((game) => game.scores)
-          .filter(
-            (score) => score.verificationStatus !== VerificationStatus.Rejected
-          )
-          .map((score) => score.playerId)
-      )
+  /** Run after the score and game checks, so a rejected spectator cannot
+   * supply an opponent or prevent a real pair from being recognized. */
+  checkDuel(match: AutomationMatch, tournament: AutomationTournament) {
+    if (tournament.lobbySize !== 1) return;
+    // The validation view contains only eligible scores. A TeamVs game
+    // whose sole problem is its colors may be supported by an H2H pair.
+    const candidates = match.games.filter(
+      (g) =>
+        isPreVerifiedOrVerified(g.verificationStatus) ||
+        (g.verificationStatus === VerificationStatus.PreRejected &&
+          g.rejectionReason === GameRejectionReason.LobbySizeMismatch &&
+          countValidScores(g.scores).length === 2)
     );
-
-    if (!this.validatePlayerCount(match, eligibleGames, uniquePlayerIds)) {
-      return;
-    }
-
-    if (!this.validateGamePlayers(match, uniquePlayerIds)) {
-      return;
-    }
-
-    const { redPlayerId, bluePlayerId } = this.determineTeamAssignments(
-      match,
-      uniquePlayerIds
+    if (!candidates.some((g) => g.teamType === TeamType.HeadToHead)) return;
+    const duel = resolveDuel(
+      tournament.lobbySize,
+      candidates.map((g) => ({
+        teamType: g.teamType,
+        scores: countValidScores(g.scores),
+      }))
     );
-
-    this.convertGamesToTeamVs(eligibleGames, redPlayerId, bluePlayerId);
-
-    this.logger?.info?.('Converted head-to-head games to TeamVs', {
-      matchId: match.id,
-      redPlayerId,
-      bluePlayerId,
-    });
+    for (const game of candidates) {
+      if (game.verificationStatus === VerificationStatus.Verified) continue;
+      if (
+        duel &&
+        game.rejectionReason === GameRejectionReason.LobbySizeMismatch
+      ) {
+        game.verificationStatus = VerificationStatus.PreVerified;
+        game.rejectionReason = GameRejectionReason.None;
+      } else if (!duel && game.teamType === TeamType.HeadToHead) {
+        game.verificationStatus = VerificationStatus.PreRejected;
+        game.rejectionReason |= GameRejectionReason.FailedTeamVsConversion;
+      }
+    }
   }
 
   private checkEndTime(match: AutomationMatch): MatchRejectionReason {
@@ -232,11 +205,29 @@ export class MatchAutomationChecks {
     }
   }
 
-  private checkRosterIntegrity(match: AutomationMatch) {
+  private checkRosterIntegrity(match: AutomationMatch, lobbySize: number) {
     const validGames = match.games.filter((game) =>
       isPreVerifiedOrVerified(game.verificationStatus)
     );
 
+    if (
+      resolveDuel(
+        lobbySize,
+        validGames.map((game) => ({
+          teamType: game.teamType,
+          scores: countValidScores(game.scores),
+        }))
+      )
+    )
+      return MatchRejectionReason.None;
+    // A previous verification locks the game. An undecided match must
+    // still stop if that game introduces a different opponent.
+    if (
+      lobbySize === 1 &&
+      validGames.some((g) => g.teamType === TeamType.HeadToHead)
+    ) {
+      return MatchRejectionReason.FailedTeamVsConversion;
+    }
     const rosters = ensureMatchRosters({ ...match, games: validGames });
 
     if (rosterOverlaps(rosters)) {
@@ -245,142 +236,8 @@ export class MatchAutomationChecks {
         MatchWarningFlags.OverlappingRosters
       );
     }
-  }
-
-  private validatePlayerCount(
-    match: AutomationMatch,
-    headToHeadGames: AutomationMatch['games'],
-    uniquePlayerIds: number[]
-  ): boolean {
-    if (uniquePlayerIds.length === HeadToHeadConstants.ExpectedPlayerCount) {
-      return true;
-    }
-
-    this.logger?.info?.('Head-to-head conversion failed: player count', {
-      matchId: match.id,
-      playerCount: uniquePlayerIds.length,
-    });
-
-    match.rejectionReason |= MatchRejectionReason.FailedTeamVsConversion;
-    for (const game of headToHeadGames) {
-      game.rejectionReason |= GameRejectionReason.FailedTeamVsConversion;
-    }
-
-    return false;
-  }
-
-  private validateGamePlayers(
-    match: AutomationMatch,
-    uniquePlayerIds: number[]
-  ): boolean {
-    for (const game of match.games) {
-      if (game.verificationStatus === VerificationStatus.Rejected) {
-        continue;
-      }
-
-      const gamePlayers = game.scores
-        .filter(
-          (score) => score.verificationStatus !== VerificationStatus.Rejected
-        )
-        .map((score) => score.playerId);
-
-      const unexpectedPlayer = gamePlayers.some(
-        (playerId) => !uniquePlayerIds.includes(playerId)
-      );
-
-      if (
-        unexpectedPlayer ||
-        gamePlayers.length > HeadToHeadConstants.ExpectedPlayerCount
-      ) {
-        this.logger?.info?.(
-          'Head-to-head conversion failed: unexpected players',
-          {
-            matchId: match.id,
-            gameId: game.id,
-          }
-        );
-
-        game.rejectionReason |= GameRejectionReason.FailedTeamVsConversion;
-        game.rejectionReason |= GameRejectionReason.LobbySizeMismatch;
-        return false;
-      }
-    }
-
-    return true;
-  }
-
-  private determineTeamAssignments(
-    match: AutomationMatch,
-    uniquePlayerIds: number[]
-  ): { redPlayerId: number; bluePlayerId: number } {
-    const sortedGames = [...match.games].sort((a, b) => {
-      const startA = a.startTime ?? '';
-      const startB = b.startTime ?? '';
-      return startA.localeCompare(startB);
-    });
-    const halfwayIndex = Math.floor(sortedGames.length / 2);
-    const halfwayGame = sortedGames[halfwayIndex];
-
-    const players = halfwayGame.scores
-      .filter(
-        (score) => score.verificationStatus !== VerificationStatus.Rejected
-      )
-      .map((score) => score.playerId)
-      .sort((a, b) => a - b);
-
-    if (players.length >= HeadToHeadConstants.ExpectedPlayerCount) {
-      return { redPlayerId: players[0]!, bluePlayerId: players[1]! };
-    }
-
-    if (players.length === 1) {
-      const other = uniquePlayerIds.find((id) => id !== players[0]);
-      if (other != null) {
-        return { redPlayerId: players[0]!, bluePlayerId: other };
-      }
-    }
-
-    const ordered = [...uniquePlayerIds].sort((a, b) => a - b);
-    return {
-      redPlayerId: ordered[0]!,
-      bluePlayerId: ordered[ordered.length - 1]!,
-    };
-  }
-
-  private convertGamesToTeamVs(
-    headToHeadGames: AutomationMatch['games'],
-    redPlayerId: number,
-    bluePlayerId: number
-  ) {
-    for (const game of headToHeadGames) {
-      const scores = game.scores.filter(
-        (score) => score.verificationStatus !== VerificationStatus.Rejected
-      );
-
-      if (scores.length === HeadToHeadConstants.ExpectedPlayerCount) {
-        const redScore = scores.find((score) => score.playerId === redPlayerId);
-        const blueScore = scores.find(
-          (score) => score.playerId === bluePlayerId
-        );
-
-        if (redScore) {
-          redScore.team = Team.Red;
-        }
-
-        if (blueScore) {
-          blueScore.team = Team.Blue;
-        }
-      } else if (scores.length === 1) {
-        scores[0]!.team =
-          scores[0]!.playerId === redPlayerId ? Team.Red : Team.Blue;
-      }
-
-      game.teamType = TeamType.TeamVs;
-    }
+    return MatchRejectionReason.None;
   }
 }
 
 export const MATCH_NAME_PATTERNS = [/^.*(\(.+\)\s*vs\.?\s*\(.+\)).*$/i];
-
-export const enum HeadToHeadConstants {
-  ExpectedPlayerCount = 2,
-}

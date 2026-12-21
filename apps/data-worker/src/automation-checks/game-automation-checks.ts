@@ -12,10 +12,9 @@ import {
   addWarningFlag,
   hasInvalidMods,
   isPlaceholderDate,
-  isPreVerifiedOrVerified,
+  countValidScores,
 } from './utils';
 
-const VALID_TEAM_TYPES = [TeamType.TeamVs];
 const VALID_SCORING_TYPES = [ScoringType.ScoreV2, ScoringType.Lazer];
 
 export interface GameAutomationChecksOptions {
@@ -60,13 +59,31 @@ export class GameAutomationChecks {
 
     rejection = addGameRejection(rejection, this.checkScoringType(game));
 
-    rejection = addGameRejection(rejection, this.checkTeamType(game));
+    rejection = addGameRejection(
+      rejection,
+      this.checkTeamType(game, tournament.lobbySize)
+    );
 
+    // A rejected warmup cannot establish or invalidate a pairing.
+    if (
+      rejection === GameRejectionReason.LobbySizeMismatch &&
+      tournament.lobbySize === 1 &&
+      game.teamType === TeamType.HeadToHead &&
+      countValidScores(game.scores).length > 2
+    ) {
+      rejection |= GameRejectionReason.FailedTeamVsConversion;
+    }
     return rejection;
   }
 
-  private checkTeamType(game: AutomationGame): GameRejectionReason {
-    if (VALID_TEAM_TYPES.includes(game.teamType)) {
+  private checkTeamType(
+    game: AutomationGame,
+    lobbySize: number
+  ): GameRejectionReason {
+    if (
+      game.teamType === TeamType.TeamVs ||
+      (lobbySize === 1 && game.teamType === TeamType.HeadToHead)
+    ) {
       return GameRejectionReason.None;
     }
 
@@ -100,15 +117,22 @@ export class GameAutomationChecks {
       return GameRejectionReason.NoScores;
     }
 
-    const validScores = game.scores.filter((score) =>
-      isPreVerifiedOrVerified(score.verificationStatus)
-    );
+    const validScores = countValidScores(game.scores);
 
     if (validScores.length === 0) {
       this.logger?.trace('Game automation check: no valid scores', {
         gameId: game.id,
       });
       return GameRejectionReason.NoValidScores;
+    }
+
+    if (tournament.lobbySize === 1 && game.teamType === TeamType.HeadToHead) {
+      if (
+        validScores.length === 2 &&
+        validScores[0]!.playerId !== validScores[1]!.playerId
+      )
+        return GameRejectionReason.None;
+      return GameRejectionReason.LobbySizeMismatch;
     }
 
     const evenScoreCount = validScores.length % 2 === 0;

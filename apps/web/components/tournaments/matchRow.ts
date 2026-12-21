@@ -43,16 +43,6 @@ export type MatchRow = {
   matchAdminNotes: AdminNotePreview[];
 };
 
-/** osu! lobby names follow `ACRONYM: (red team) vs (blue team)`. */
-export function parseTeamNames(
-  name: string
-): { red: string; blue: string } | null {
-  const parsed = /^.*?:\s*\((.+)\)\s+vs\.?\s+\((.+)\)\s*$/i.exec(name.trim());
-  const red = parsed?.[1]?.trim();
-  const blue = parsed?.[2]?.trim();
-  return red && blue ? { red, blue } : null;
-}
-
 /** Key of the UTC week containing `date`, weeks running Thursday to Wednesday. */
 export function playWeekKey(date: Date): number {
   return Math.floor(date.getTime() / 86_400_000 / 7);

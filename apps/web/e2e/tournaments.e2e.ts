@@ -5,6 +5,7 @@ import { waitForHydration } from './fixtures/hydration';
 import {
   ROUTES,
   TEST_PUBLIC_TOURNAMENT_ID,
+  TEST_MATCH_ID,
   Ruleset,
 } from './fixtures/test-config';
 
@@ -593,6 +594,23 @@ test.describe('Tournaments', () => {
       await expect(content.getByText('Matches').first()).toBeVisible({
         timeout: 10000,
       });
+    });
+
+    test('shows the same lobby title on the tournament row and the match page', async ({
+      page,
+    }) => {
+      await page.goto(ROUTES.match(TEST_MATCH_ID));
+      const name = await page
+        .getByRole('heading', { level: 1 })
+        .getByTestId('match-name')
+        .innerText();
+      await page.goto(
+        `${ROUTES.tournament(TEST_PUBLIC_TOURNAMENT_ID)}?tab=matches`
+      );
+      const link = page
+        .getByTestId('tournament-match-row')
+        .locator(`a[href="${ROUTES.match(TEST_MATCH_ID)}"]`);
+      await expect(link).toHaveText(name);
     });
 
     test('match sort lives in the address', async ({ page }) => {

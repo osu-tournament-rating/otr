@@ -1,4 +1,5 @@
-import { Team, VerificationStatus } from '@otr/core/osu';
+import { resolveDuel } from '@otr/core/osu/duel';
+import { Team, TeamType, VerificationStatus } from '@otr/core/osu';
 
 import { calculateOtrMatchCosts } from './match-cost-calculator';
 import type {
@@ -6,6 +7,7 @@ import type {
   PlayerMatchStatRecord,
   PlayerTournamentStatRecord,
   StatsCalculationResult,
+  StatsCalculationFailure,
   StatsMatch,
   StatsTournament,
   StatsGame,
@@ -20,7 +22,7 @@ interface GameProcessingResult {
     score: number;
   }>;
   verifiedScores: StatsScore[];
-  winningTeam: Team | null;
+  winningRoster: { team: Team; roster: number[]; score: number } | null;
 }
 
 const ensureVerified = <T extends { verificationStatus: VerificationStatus }>(
@@ -41,21 +43,6 @@ const average = (values: number[]) => {
 
   const total = values.reduce((sum, value) => sum + sanitizeNumber(value), 0);
   return sanitizeNumber(total / values.length);
-};
-
-/**
- * The team with the highest total, or null when no team leads on its own: a
- * tied game goes to neither team.
- */
-const determineWinningTeam = (scores: StatsScore[]) => {
-  const totals = new Map<Team, number>();
-
-  for (const score of scores) {
-    const current = totals.get(score.team) ?? 0;
-    totals.set(score.team, current + score.score);
-  }
-
-  return soleLeader(totals);
 };
 
 /** The key with the highest value, or null when the highest value is shared. */
@@ -104,8 +91,19 @@ const generateGameRosters = (game: StatsGame, scores: StatsScore[]) => {
 
 const generateMatchRosters = (
   matchId: number,
-  gameResults: GameProcessingResult[]
+  gameResults: GameProcessingResult[],
+  duel: readonly [number, number] | null
 ) => {
+  if (duel) {
+    return duel.map((playerId) => ({
+      matchId,
+      team: Team.NoTeam,
+      roster: [playerId],
+      score: gameResults.filter((g) =>
+        g.winningRoster?.roster.includes(playerId)
+      ).length,
+    }));
+  }
   if (gameResults.length === 0) {
     return [];
   }
@@ -120,9 +118,9 @@ const generateMatchRosters = (
       rosterMap.set(roster.team, existing);
     }
 
-    if (result.winningTeam != null) {
-      const current = points.get(result.winningTeam) ?? 0;
-      points.set(result.winningTeam, current + 1);
+    if (result.winningRoster) {
+      const { team } = result.winningRoster;
+      points.set(team, (points.get(team) ?? 0) + 1);
     }
   }
 
@@ -148,9 +146,7 @@ const lostMatch = (
   matchRosters.some(
     (own) =>
       own.roster.includes(stat.playerId) &&
-      matchRosters.some(
-        (other) => other.team !== own.team && other.score > own.score
-      )
+      matchRosters.some((other) => other.score > own.score)
   );
 
 export class TournamentStatsCalculator {
@@ -176,12 +172,13 @@ export class TournamentStatsCalculator {
     let totalPlayerMatchStats = 0;
 
     for (const match of verifiedMatches) {
-      const matchResult = this.processMatch(match);
+      const matchResult = this.processMatch(match, tournament.lobbySize);
       if (!matchResult) {
         skippedMatchIds.push(match.id);
         continue;
       }
 
+      if ('errorMessage' in matchResult) return matchResult;
       matchResults.push(matchResult);
       totalPlayerMatchStats += matchResult.playerMatchStats.length;
     }
@@ -212,11 +209,14 @@ export class TournamentStatsCalculator {
 
   /**
    * The match's rosters and player stats, or null when the rating run skips
-   * it too: no verified game with verified scores, or no rating changes.
-   * Verified games without verified scores are left out, as the rating run
-   * leaves them out.
+   * it too: no game with two verified scores, or no rating changes.
+   * Return a failure for an ambiguous rated match so
+   * nothing is replaced until its participants can be established.
    */
-  private processMatch(match: StatsMatch): MatchProcessingResult | null {
+  private processMatch(
+    match: StatsMatch,
+    lobbySize: number
+  ): MatchProcessingResult | StatsCalculationFailure | null {
     if (match.verificationStatus !== VerificationStatus.Verified) {
       return null;
     }
@@ -225,24 +225,31 @@ export class TournamentStatsCalculator {
       return null;
     }
 
-    const countedGames: StatsGame[] = [];
-    const gameResults: GameProcessingResult[] = [];
-
-    for (const game of ensureVerified(match.games)) {
-      const result = this.processGame(game);
-      if (!result) {
-        continue;
-      }
-      countedGames.push(game);
-      gameResults.push(result);
+    const countedGames = ensureVerified(match.games)
+      .map((game) => ({ ...game, scores: ensureVerified(game.scores) }))
+      .filter((game) => game.scores.length >= 2);
+    if (!countedGames.length) return null;
+    const duel = resolveDuel(lobbySize, countedGames);
+    // Persistence replaces every verified match's rosters in a single
+    // transaction. Skipping an unresolved rated match would erase its stats.
+    if (
+      !duel &&
+      (countedGames.some((g) => g.teamType === TeamType.HeadToHead) ||
+        (lobbySize === 1 &&
+          countedGames.every(
+            (g) =>
+              g.scores.length === 2 && g.scores[0]!.team === g.scores[1]!.team
+          )))
+    ) {
+      return {
+        success: false,
+        errorMessage: `Cannot determine the opponents for verified match ${match.id}`,
+      };
     }
-
-    if (gameResults.length === 0) {
-      return null;
-    }
-
-    const matchRosters = generateMatchRosters(match.id, gameResults);
-
+    const gameResults = countedGames.map((game) =>
+      this.processGame(game, duel !== null)
+    );
+    const matchRosters = generateMatchRosters(match.id, gameResults, duel);
     const playerMatchStats = this.generatePlayerMatchStatistics(
       match,
       countedGames,
@@ -261,26 +268,18 @@ export class TournamentStatsCalculator {
     };
   }
 
-  private processGame(game: StatsGame): GameProcessingResult | null {
-    if (game.verificationStatus !== VerificationStatus.Verified) {
-      return null;
-    }
-
-    const verifiedScores = ensureVerified(game.scores);
-    if (verifiedScores.length === 0) {
-      return null;
-    }
-
-    const orderedScores = [...verifiedScores].sort((a, b) => b.score - a.score);
-    const rosters = generateGameRosters(game, orderedScores);
-    const winningTeam = determineWinningTeam(orderedScores);
-
-    return {
-      gameId: game.id,
-      rosters,
-      winningTeam,
-      verifiedScores: orderedScores,
-    };
+  private processGame(game: StatsGame, duel: boolean): GameProcessingResult {
+    const verifiedScores = [...game.scores].sort((a, b) => b.score - a.score);
+    // Keep each map's source colors, even if both players wore the same one.
+    const rosters = duel
+      ? verifiedScores.map((s) => ({
+          team: s.team,
+          roster: [s.playerId],
+          score: s.score,
+        }))
+      : generateGameRosters(game, verifiedScores);
+    const winningRoster = soleLeader(new Map(rosters.map((r) => [r, r.score])));
+    return { gameId: game.id, rosters, verifiedScores, winningRoster };
   }
 
   private generatePlayerMatchStatistics(
@@ -295,10 +294,11 @@ export class TournamentStatsCalculator {
   ): PlayerMatchStatRecord[] {
     const matchCosts = calculateOtrMatchCosts(verifiedGames);
     const playerScores = new Map<number, StatsScore[]>();
-    const winningTeamByGame = new Map<number, Team | null>();
+    const winningPlayersByGame = new Map<number, number[]>();
 
     for (const result of gameResults) {
-      winningTeamByGame.set(result.gameId, result.winningTeam);
+      if (result.winningRoster)
+        winningPlayersByGame.set(result.gameId, result.winningRoster.roster);
       for (const score of result.verifiedScores) {
         const list = playerScores.get(score.playerId) ?? [];
         list.push(score);
@@ -307,8 +307,8 @@ export class TournamentStatsCalculator {
     }
 
     // A drawn match has no winner, so nobody in it won.
-    const winningTeam = soleLeader(
-      new Map(matchRosters.map((roster) => [roster.team, roster.score]))
+    const winner = soleLeader(
+      new Map(matchRosters.map((roster) => [roster, roster.score]))
     );
 
     const stats: PlayerMatchStatRecord[] = [];
@@ -327,15 +327,9 @@ export class TournamentStatsCalculator {
       const uniqueGameIds = new Set(scores.map((score) => score.gameId));
 
       for (const gameId of uniqueGameIds) {
-        const score = scores.find((s) => s.gameId === gameId);
-        if (!score) {
-          continue;
-        }
-        const winningTeam = winningTeamByGame.get(gameId);
-        if (winningTeam == null) {
-          continue;
-        }
-        if (winningTeam === score.team) {
+        const winners = winningPlayersByGame.get(gameId);
+        if (!winners) continue;
+        if (winners.includes(playerId)) {
           gamesWon += 1;
         } else {
           gamesLost += 1;
@@ -349,12 +343,12 @@ export class TournamentStatsCalculator {
         ? uniqueNumbers(matchRoster.roster.filter((id) => id !== playerId))
         : [];
       const opponentIds = matchRosters
-        .filter((roster) => roster.team !== matchRoster?.team)
+        .filter((roster) => roster !== matchRoster)
         .flatMap((roster) => roster.roster)
         .filter((id) => id !== playerId);
 
       const matchCost = sanitizeNumber(matchCosts.get(playerId) ?? 0);
-      const won = winningTeam !== null && matchRoster?.team === winningTeam;
+      const won = winner !== null && matchRoster === winner;
 
       stats.push({
         playerId,

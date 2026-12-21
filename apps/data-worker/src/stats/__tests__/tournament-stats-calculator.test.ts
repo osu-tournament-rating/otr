@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { Ruleset, Team, VerificationStatus } from '@otr/core/osu';
+import { Ruleset, Team, TeamType, VerificationStatus } from '@otr/core/osu';
 
 import { TournamentStatsCalculator } from '../tournament-stats-calculator';
 import type {
@@ -15,6 +15,7 @@ type Mutable<T> = {
 };
 
 const createVerifiedTournament = (): StatsTournament => ({
+  lobbySize: 2,
   id: 1,
   verificationStatus: VerificationStatus.Verified,
   matches: [
@@ -25,6 +26,7 @@ const createVerifiedTournament = (): StatsTournament => ({
         {
           id: 100,
           matchId: 10,
+          teamType: TeamType.TeamVs,
           verificationStatus: VerificationStatus.Verified,
           rosters: [],
           scores: [
@@ -101,6 +103,7 @@ const createVerifiedTournament = (): StatsTournament => ({
         {
           id: 101,
           matchId: 10,
+          teamType: TeamType.TeamVs,
           verificationStatus: VerificationStatus.Verified,
           rosters: [],
           scores: [
@@ -215,7 +218,14 @@ const game = (
   matchId: number,
   scores: StatsScore[],
   verificationStatus = VerificationStatus.Verified
-): StatsGame => ({ id, matchId, verificationStatus, rosters: [], scores });
+): StatsGame => ({
+  id,
+  matchId,
+  teamType: TeamType.TeamVs,
+  verificationStatus,
+  rosters: [],
+  scores,
+});
 
 /** A verified match in which each of `playerIds` has a rating change. */
 const match = (
@@ -235,6 +245,7 @@ const match = (
 });
 
 const tournamentOf = (...matches: StatsMatch[]): StatsTournament => ({
+  lobbySize: 2,
   id: 1,
   verificationStatus: VerificationStatus.Verified,
   matches,
@@ -415,6 +426,212 @@ describe('TournamentStatsCalculator', () => {
       gamesPlayed: 1,
       gamesWon: 1,
       won: true,
+    });
+  });
+
+  it('skips an incomplete verified game before resolving the opponents, like the rating run', () => {
+    const play = (id: number, players: number[]) => ({
+      ...game(
+        id,
+        10,
+        players.map((p) => score(id, p, Team.NoTeam, 10000 - p))
+      ),
+      teamType: TeamType.HeadToHead,
+    });
+    const games = [
+      play(100, [1, 2]),
+      play(101, [3]),
+      play(102, [1, 2]),
+      play(103, [2, 1]),
+    ];
+    const result = calculate({
+      ...tournamentOf(match(10, games, [1, 2])),
+      lobbySize: 1,
+    });
+    expect(result.matches[0]!.gameRosters.map((g) => g.gameId)).toEqual([
+      100, 102, 103,
+    ]);
+    expect(result.matches[0]!.playerMatchStats).toHaveLength(2);
+    expect(playerMatchStat(result, 10, 1)).toMatchObject({
+      gamesPlayed: 3,
+      gamesWon: 3,
+      won: true,
+      opponentIds: [2],
+    });
+  });
+
+  it('counts a duel by player across color changes, neutral scores and draws', () => {
+    const games = [
+      {
+        ...game(100, 10, [
+          score(100, 1, Team.NoTeam, 6000),
+          score(100, 2, Team.NoTeam, 5000),
+          score(100, 3, Team.NoTeam, 0, VerificationStatus.Rejected),
+        ]),
+        teamType: TeamType.HeadToHead,
+      },
+      game(101, 10, [
+        score(101, 2, Team.Red, 5000),
+        score(101, 1, Team.Blue, 6000),
+      ]),
+      game(102, 10, [
+        score(102, 1, Team.Red, 5000),
+        score(102, 2, Team.Blue, 6000),
+      ]),
+      game(103, 10, [
+        score(103, 2, Team.Blue, 6000),
+        score(103, 1, Team.Red, 6000),
+      ]),
+    ];
+    const row = { ...tournamentOf(match(10, games, [1, 2])), lobbySize: 1 };
+    const before = structuredClone(row);
+    const result = calculate(row);
+    expect(row).toEqual(before);
+    expect(playerMatchStat(result, 10, 1)).toMatchObject({
+      won: true,
+      gamesWon: 2,
+      gamesLost: 1,
+      teammateIds: [],
+      opponentIds: [2],
+    });
+    expect(playerMatchStat(result, 10, 2)).toMatchObject({
+      won: false,
+      gamesWon: 1,
+      gamesLost: 2,
+      teammateIds: [],
+      opponentIds: [1],
+    });
+    expect(playerTournamentStat(result, 2)).toMatchObject({
+      matchesLost: 1,
+      matchesWon: 0,
+    });
+    const stored = result.matches[0]!;
+    expect(
+      stored.matchRosters.map((r) => ({
+        team: r.team,
+        roster: r.roster,
+        score: r.score,
+      }))
+    ).toEqual([
+      { roster: [1], team: Team.NoTeam, score: 2 },
+      { roster: [2], team: Team.NoTeam, score: 1 },
+    ]);
+    expect(stored.gameRosters[1]!.rosters).toEqual([
+      { team: Team.Blue, roster: [1], score: 6000 },
+      { team: Team.Red, roster: [2], score: 5000 },
+    ]);
+  });
+
+  it('uses independent head-to-head evidence when both TeamVs scores are blue', () => {
+    const games = [
+      game(100, 10, [
+        score(100, 1, Team.Blue, 5000),
+        score(100, 2, Team.Blue, 6000),
+      ]),
+      {
+        ...game(101, 10, [
+          score(101, 1, Team.NoTeam, 5000),
+          score(101, 2, Team.NoTeam, 6000),
+        ]),
+        teamType: TeamType.HeadToHead,
+      },
+    ];
+    const result = calculate({
+      ...tournamentOf(match(10, games, [1, 2])),
+      lobbySize: 1,
+    });
+    expect(playerMatchStat(result, 10, 1)).toMatchObject({
+      won: false,
+      gamesWon: 0,
+      gamesLost: 2,
+    });
+    expect(result.matches[0]!.gameRosters[0]!.rosters).toEqual([
+      { team: Team.Blue, roster: [2], score: 6000 },
+      { team: Team.Blue, roster: [1], score: 5000 },
+    ]);
+  });
+
+  it('aligns a merged 1v1 with reversed colors without changing its source games', () => {
+    const series = match(
+      10,
+      [
+        game(100, 10, [
+          score(100, 1, Team.Red, 8000),
+          score(100, 2, Team.Blue, 6000),
+        ]),
+        game(101, 10, [
+          score(101, 1, Team.Blue, 9000),
+          score(101, 2, Team.Red, 7000),
+        ]),
+      ],
+      [1, 2]
+    );
+    const result = calculate({ ...tournamentOf(series), lobbySize: 1 });
+    expect(playerMatchStat(result, 10, 1)).toMatchObject({
+      won: true,
+      gamesWon: 2,
+      opponentIds: [2],
+    });
+    expect(playerMatchStat(result, 10, 2)).toMatchObject({
+      won: false,
+      gamesLost: 2,
+      opponentIds: [1],
+    });
+    expect(result.matches[0]!.gameRosters[1]!.rosters[0]).toMatchObject({
+      roster: [1],
+      team: Team.Blue,
+    });
+  });
+
+  it('does not award a shared win when the only evidence is a single TeamVs color', () => {
+    const t = tournamentOf(
+      match(
+        10,
+        [
+          game(100, 10, [
+            score(100, 1, Team.Blue, 5000),
+            score(100, 2, Team.Blue, 6000),
+          ]),
+        ],
+        [1, 2]
+      )
+    );
+    expect(
+      new TournamentStatsCalculator().calculateAllStatistics({
+        ...t,
+        lobbySize: 1,
+      }).success
+    ).toBe(false);
+  });
+
+  it('stops before replacing tournament results when a rated HeadToHead match has ambiguous players', () => {
+    const play = (id: number, a: number, b: number) => ({
+      ...game(id, 10, [
+        score(id, a, Team.NoTeam, 7000),
+        score(id, b, Team.NoTeam, 6000),
+      ]),
+      teamType: TeamType.HeadToHead,
+    });
+    const t = tournamentOf(
+      match(10, [play(100, 1, 2), play(101, 3, 4)], [1, 2, 3, 4]),
+      match(
+        11,
+        [
+          game(110, 11, [
+            score(110, 5, Team.Red, 7000),
+            score(110, 6, Team.Blue, 5000),
+          ]),
+        ],
+        [5, 6]
+      )
+    );
+    const result = new TournamentStatsCalculator().calculateAllStatistics({
+      ...t,
+      lobbySize: 1,
+    });
+    expect(result).toMatchObject({
+      success: false,
+      errorMessage: expect.stringContaining('match 10'),
     });
   });
 

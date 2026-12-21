@@ -55,7 +55,6 @@ export interface AutomationMatchRoster {
 }
 
 export interface AutomationGame {
-  protectedTeams?: boolean;
   id: number;
   osuId: number;
   matchId: number;

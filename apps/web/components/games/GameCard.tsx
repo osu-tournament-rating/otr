@@ -1,6 +1,6 @@
 'use client';
 
-import { Team } from '@otr/core/osu';
+import { Team, TeamType, VerificationStatus } from '@otr/core/osu';
 
 import { TEAM_LABELS } from '@/lib/kit/format/enum-labels';
 import { formatCount } from '@/lib/kit/format/number';
@@ -22,6 +22,21 @@ const OUTCOME_TEXT_CLASS: Partial<Record<Team, string>> = {
 };
 
 type Outcome = { text: string; winner: Team | null };
+
+function playerOutcome(game: Game, players: MatchPlayer[]): Outcome | null {
+  if (game.verificationStatus !== VerificationStatus.Verified) return null;
+  const scores = game.scores.filter(
+    (s) => s.verificationStatus === VerificationStatus.Verified
+  );
+  if (scores.length !== 2) return null;
+  const [first, second] = scores.sort((a, b) => b.score - a.score);
+  const difference = first!.score - second!.score;
+  if (!difference) return { text: "It's a tie!", winner: null };
+  const name =
+    players.find((p) => p.id === first!.playerId)?.username ??
+    `Player #${first!.playerId}`;
+  return { text: `${name} wins by ${formatCount(difference)}`, winner: null };
+}
 
 /** Team totals decide the game; scores with no team don't count. */
 function getOutcome(scoresByTeam: Map<Team, GameScore[]>): Outcome | null {
@@ -58,6 +73,7 @@ function getOutcome(scoresByTeam: Map<Team, GameScore[]>): Outcome | null {
  */
 export default function GameCard({
   game,
+  duel,
   number,
   players = [],
   countryNames,
@@ -65,6 +81,7 @@ export default function GameCard({
   highlightScoreId = null,
 }: {
   game: Game;
+  duel: boolean;
   /** The game's place in the match, counting from 1. */
   number: number;
   players: MatchPlayer[];
@@ -79,14 +96,17 @@ export default function GameCard({
     scoresByTeam.set(team, [...(scoresByTeam.get(team) ?? []), score]);
   }
 
-  const outcome = getOutcome(scoresByTeam);
+  const byPlayer = duel || game.teamType === TeamType.HeadToHead;
+  const outcome = byPlayer
+    ? playerOutcome(game, players)
+    : getOutcome(scoresByTeam);
   const headerMods = resolveGameDisplayMods(game, game.scores);
   const scoreWidth = Math.max(
     0,
     ...game.scores.map((score) => formatCount(score.score).length)
   );
-  const renderScores = (team: Team) =>
-    (scoresByTeam.get(team) ?? []).map((score) => {
+  const renderScores = (scores: GameScore[]) =>
+    scores.map((score) => {
       const player = players.find((player) => player.id === score.playerId);
       return (
         <ScoreCard
@@ -123,23 +143,38 @@ export default function GameCard({
         <div className="rounded-lg border bg-score-card p-4 text-center text-sm text-muted-foreground">
           No scores available
         </div>
+      ) : byPlayer ? (
+        <div
+          data-team="NoTeam"
+          className="team-container order-none grid grid-cols-1 gap-1 lg:grid-cols-2"
+        >
+          {renderScores(
+            [...game.scores].sort(
+              (a, b) =>
+                Number(b.verificationStatus === VerificationStatus.Verified) -
+                  Number(
+                    a.verificationStatus === VerificationStatus.Verified
+                  ) || a.playerId - b.playerId
+            )
+          )}
+        </div>
       ) : (
         <div className="flex flex-row flex-wrap gap-1 lg:gap-0">
           <div data-team="Red" className="team-container flex flex-col gap-1">
-            {renderScores(Team.Red)}
+            {renderScores(scoresByTeam.get(Team.Red) ?? [])}
 
             {hasNoTeamScores ? (
               <div
                 data-team="NoTeam"
                 className="team-container flex flex-col gap-1"
               >
-                {renderScores(Team.NoTeam)}
+                {renderScores(scoresByTeam.get(Team.NoTeam) ?? [])}
               </div>
             ) : null}
           </div>
 
           <div data-team="Blue" className="team-container flex flex-col gap-1">
-            {renderScores(Team.Blue)}
+            {renderScores(scoresByTeam.get(Team.Blue) ?? [])}
           </div>
         </div>
       )}

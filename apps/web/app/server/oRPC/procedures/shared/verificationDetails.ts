@@ -1,4 +1,4 @@
-import { and, desc, eq, sql, type AnyColumn, type SQL } from 'drizzle-orm';
+import { and, eq, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import {
   alias,
   QueryBuilder,
@@ -60,8 +60,15 @@ function auditedReviewerUsernameSql(
   const player = alias(schema.players, 'audited_reviewer_player');
   const statusSet = sql`coalesce(${audits.changes} -> 'verification_status' ->> 'newValue', ${audits.changes} -> 'verificationStatus' ->> 'newValue')::int`;
 
+  // Order only the matching audit rows. ORDER BY id DESC LIMIT 1 can
+  // walk the entire audit primary key backwards for each score when
+  // PostgreSQL has no column statistics after restoring a replica.
   const username = new QueryBuilder()
-    .select({ username: player.username })
+    .select({
+      username: sql<
+        string | null
+      >`(array_agg(${player.username} ORDER BY ${audits.id} DESC))[1]`,
+    })
     .from(audits)
     .innerJoin(user, eq(user.id, audits.actionUserId))
     .innerJoin(player, eq(player.id, user.playerId))
@@ -70,9 +77,7 @@ function auditedReviewerUsernameSql(
         eq(audits.referenceIdLock, entity.id),
         sql`${statusSet} = ${entity.verificationStatus}`
       )
-    )
-    .orderBy(desc(audits.id))
-    .limit(1);
+    );
 
   return sql<
     string | null

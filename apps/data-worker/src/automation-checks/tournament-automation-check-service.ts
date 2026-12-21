@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 
 import { withAuditUserId } from '@otr/core/db';
 import * as schema from '@otr/core/db/schema';
@@ -83,7 +83,6 @@ type GameRosterRow = {
 };
 
 type GameRow = {
-  protectedTeams?: boolean;
   id: number;
   osuId: number;
   matchId: number;
@@ -229,18 +228,6 @@ export class TournamentAutomationCheckService {
           },
           with: {
             games: {
-              // Follow-up checks must not replace protected sides with
-              // synthetic team colors.
-              extras: (game) => ({
-                protectedTeams: sql<boolean>`exists(
-                  select from game_modifications where object_id=${game.id} and field='team_type'
-                  union all select from game_sources where object_id=${game.id} and field='team_type'
-                  union all select from game_scores s where s.game_id=${game.id} and (
-                    exists(select from game_score_modifications where object_id=s.id and field='team')
-                    or exists(select from game_score_sources where object_id=s.id and field='team')
-                  )
-                )`.as('protected_teams'),
-              }),
               columns: {
                 id: true,
                 osuId: true,
@@ -326,17 +313,6 @@ export class TournamentAutomationCheckService {
     const asRead = structuredClone(tournament);
     const beforeStatus = tournament.verificationStatus;
 
-    // In a verified tournament only the matches nobody decided are converted,
-    // such as one added since, so verified games keep their team type.
-    for (const match of tournament.matches) {
-      if (
-        tournament.verificationStatus !== VerificationStatus.Verified ||
-        !isLockedVerificationStatus(match.verificationStatus)
-      ) {
-        this.matchChecks.performHeadToHeadConversion(match, tournament);
-      }
-    }
-
     if (tournament.verificationStatus === VerificationStatus.Rejected) {
       // The admin who rejected the tournament rejects the matches it reaches.
       // An override resets them below, so it credits no one.
@@ -402,6 +378,7 @@ export class TournamentAutomationCheckService {
         const gameRejection = this.gameChecks.process(game, tournament);
         applyGameAutomationResult(game, gameRejection);
       }
+      this.matchChecks.checkDuel(match, tournament);
     }
 
     for (const match of tournament.matches) {
@@ -473,15 +450,6 @@ export class TournamentAutomationCheckService {
           .where(eq(schema.matches.id, id));
       }
 
-      // A conversion is a system decision even when an admin requested
-      // the check. Retain the native values on the exact conversion audit.
-      if (
-        changes.games.some(({ values }) => values.teamType === TeamType.TeamVs)
-      ) {
-        await tx.execute(
-          sql`SELECT set_config('otr.converting_duels','on',true)`
-        );
-      }
       for (const { id, values } of changes.games) {
         await tx
           .update(schema.games)
@@ -554,16 +522,11 @@ const MATCH_COLUMNS = [
   'verifiedByUserId',
 ] as const;
 const GAME_COLUMNS = [
-  'teamType',
   'verificationStatus',
   'rejectionReason',
   'warningFlags',
 ] as const;
-const SCORE_COLUMNS = [
-  'team',
-  'verificationStatus',
-  'rejectionReason',
-] as const;
+const SCORE_COLUMNS = ['verificationStatus', 'rejectionReason'] as const;
 
 const changedColumns = <T, K extends keyof T>(
   before: T | undefined,
@@ -672,7 +635,6 @@ const mapMatch = (match: MatchRow): AutomationMatch => ({
 });
 
 const mapGame = (game: GameRow): AutomationGame => ({
-  protectedTeams: game.protectedTeams,
   id: game.id,
   osuId: game.osuId,
   matchId: game.matchId,

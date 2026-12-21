@@ -67,6 +67,7 @@ export const getMatch = publicProcedure
         tournamentName: schema.tournaments.name,
         tournamentAbbreviation: schema.tournaments.abbreviation,
         tournamentRuleset: schema.tournaments.ruleset,
+        tournamentLobbySize: schema.tournaments.lobbySize,
       })
       .from(schema.matches)
       .leftJoin(
@@ -114,6 +115,7 @@ export const getMatch = publicProcedure
       tournamentName,
       tournamentAbbreviation,
       tournamentRuleset,
+      tournamentLobbySize,
       ...match
     } = matchRow;
     const tournament =
@@ -123,6 +125,7 @@ export const getMatch = publicProcedure
             name: tournamentName ?? 'Unknown tournament',
             abbreviation: tournamentAbbreviation ?? null,
             ruleset: tournamentRuleset,
+            lobbySize: tournamentLobbySize,
           }
         : null;
 

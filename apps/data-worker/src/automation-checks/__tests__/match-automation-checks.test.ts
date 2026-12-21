@@ -195,18 +195,15 @@ describe('MatchAutomationChecks', () => {
   });
 
   it('does not convert a game with a protected team decision after a refetch', () => {
-    const game = {
-      ...createGame({
-        teamType: TeamType.HeadToHead,
-        scores: [
-          createScore({ team: Team.Blue, playerId: 1 }),
-          createScore({ team: Team.NoTeam, playerId: 2 }),
-        ],
-      }),
-      protectedTeams: true,
-    };
+    const game = createGame({
+      teamType: TeamType.HeadToHead,
+      scores: [
+        createScore({ team: Team.Blue, playerId: 1 }),
+        createScore({ team: Team.NoTeam, playerId: 2 }),
+      ],
+    });
     const match = createMatch({ games: [game] });
-    checker.performHeadToHeadConversion(
+    checker.process(
       match,
       createTournament({ matches: [match], lobbySize: 1 })
     );
@@ -217,30 +214,26 @@ describe('MatchAutomationChecks', () => {
     ]);
   });
 
-  it('converts eligible HeadToHead games to TeamVs', () => {
-    const scoresGame1 = [
-      createScore({ team: Team.NoTeam, playerId: 1 }),
-      createScore({ team: Team.NoTeam, playerId: 2 }),
-    ];
-
-    const headToHeadGame = createGame({
-      teamType: TeamType.HeadToHead,
-      scores: scoresGame1,
+  it('checks a neutral 1v1 without changing its game mode or assigning score colors', () => {
+    const match = createMatch({
+      name: 'TT: (A) vs (B)',
+      games: [0, 1, 2].map((i) =>
+        createGame({
+          teamType: i === 0 ? TeamType.HeadToHead : TeamType.TeamVs,
+          scores: [1, 2].map((playerId) =>
+            createScore({
+              team:
+                i === 0 ? Team.NoTeam : playerId === i ? Team.Red : Team.Blue,
+              playerId,
+            })
+          ),
+        })
+      ),
     });
-
-    const match = createMatch({ games: [headToHeadGame] });
     const tournament = createTournament({ matches: [match], lobbySize: 1 });
-
-    checker.performHeadToHeadConversion(match, tournament);
-
-    const [convertedGame] = match.games;
-
-    expect(convertedGame?.teamType).toBe(TeamType.TeamVs);
-    expect(
-      convertedGame?.scores.find((score) => score.playerId === 1)?.team
-    ).toBe(Team.Red);
-    expect(
-      convertedGame?.scores.find((score) => score.playerId === 2)?.team
-    ).toBe(Team.Blue);
+    const before = structuredClone(match.games);
+    expect(checker.process(match, tournament)).toBe(MatchRejectionReason.None);
+    expect(match.games).toEqual(before);
+    expect(match.warningFlags & MatchWarningFlags.OverlappingRosters).toBe(0);
   });
 });

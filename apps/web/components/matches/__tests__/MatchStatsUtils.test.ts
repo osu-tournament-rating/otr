@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { Team, VerificationStatus } from '@otr/core/osu';
+import { Team, TeamType, VerificationStatus } from '@otr/core/osu';
 
 import type { Game, MatchDetail } from '@/lib/orpc/schema/match';
 import {
   calculateHighlightStats,
+  duelParticipants,
   formatAverage,
   formatMatchCost,
   processMatchStatistics,
@@ -94,7 +95,13 @@ function createMatch(): MatchDetail {
     },
     games: [
       { verificationStatus: VerificationStatus.PreVerified },
-      { verificationStatus: VerificationStatus.Verified },
+      {
+        verificationStatus: VerificationStatus.Verified,
+        scores: [
+          { verificationStatus: VerificationStatus.Verified },
+          { verificationStatus: VerificationStatus.Verified },
+        ],
+      },
     ],
   } as unknown as MatchDetail;
 }
@@ -145,6 +152,67 @@ describe('match statistics processing', () => {
     });
   });
 
+  it('excludes games with only one verified player from the rated count and chart', () => {
+    const match = createMatch();
+    const partial = {
+      verificationStatus: VerificationStatus.Verified,
+      scores: [
+        {
+          team: Team.Red,
+          playerId: 10,
+          score: 2000,
+          verificationStatus: VerificationStatus.Verified,
+        },
+        {
+          team: Team.Blue,
+          playerId: 20,
+          score: 1000,
+          verificationStatus: VerificationStatus.Rejected,
+        },
+      ],
+    } as Game;
+    match.games.push(partial);
+    const summary = calculateHighlightStats(
+      processMatchStatistics(match, match.players),
+      match
+    );
+    expect(summary.find((s) => s.id === 'rated-games')?.value).toBe('1');
+    expect(buildTeamScoreChartData([partial])).toEqual([]);
+  });
+
+  it('identifies a mixed pair before the weekly run creates match rosters', () => {
+    const game = (teamType: TeamType, team: Team) => ({
+      teamType,
+      verificationStatus: VerificationStatus.Verified,
+      scores: [20, 10].map((playerId) => ({
+        playerId,
+        team,
+        verificationStatus: VerificationStatus.Verified,
+      })),
+    });
+    const match = {
+      ...createMatch(),
+      rosters: [],
+      tournament: {
+        id: 1,
+        name: 'Cup',
+        abbreviation: 'TT',
+        ruleset: 0,
+        lobbySize: 1,
+      },
+      games: [
+        game(TeamType.HeadToHead, Team.NoTeam),
+        game(TeamType.TeamVs, Team.Blue),
+      ],
+    } as unknown as MatchDetail;
+    expect(duelParticipants(match)).toEqual([
+      { id: 10, name: 'Red player' },
+      { id: 20, name: 'Blue player' },
+    ]);
+    match.tournament!.lobbySize = 2;
+    expect(duelParticipants(match)).toBeUndefined();
+  });
+
   it('does not invent a winner when no usable win record exists', () => {
     const match = createMatch();
     match.winRecord = null;
@@ -185,6 +253,27 @@ describe('match statistics processing', () => {
 });
 
 describe('team score chart data', () => {
+  it('plots neutral opponents by identity across TeamVs color swaps', () => {
+    const point = (playerId: number, team: Team, score: number) => ({
+      playerId,
+      team,
+      score,
+      verificationStatus: VerificationStatus.Verified,
+    });
+    const games = [
+      [point(10, Team.NoTeam, 4000), point(20, Team.NoTeam, 6000)],
+      [point(20, Team.Blue, 5000), point(10, Team.Red, 8000)],
+      [point(10, Team.Blue, 7000), point(20, Team.Red, 2000)],
+      [point(20, Team.Blue, 9000), point(10, Team.Blue, 9000)],
+    ].map((scores) => ({
+      verificationStatus: VerificationStatus.Verified,
+      scores,
+    })) as unknown as Game[];
+    const points = buildTeamScoreChartData(games, [10, 20]);
+    expect(points.map((p) => p.scoreDifference)).toEqual([
+      -2000, 3000, 5000, 0,
+    ]);
+  });
   it('uses only verified games and scores while preserving game numbering', () => {
     const games = [
       {
@@ -231,9 +320,9 @@ describe('team score chart data', () => {
       {
         mapNumber: 2,
         mapLabel: '2',
-        redScore: 400_000,
-        blueScore: 350_000,
-        winner: 'red',
+        firstScore: 400_000,
+        secondScore: 350_000,
+        winner: 'first',
         beatmapTitle: 'Unknown title',
         beatmapArtist: 'Unknown artist',
         beatmapDifficulty: 'Unknown difficulty',

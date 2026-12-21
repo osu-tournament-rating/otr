@@ -39,7 +39,7 @@ Each game in each match is evaluated against the following checks in order.
 1. **Ruleset Match**: If game ruleset differs from tournament ruleset, apply `RulesetMismatch` rejection. Otherwise, proceed.
 1. **Score Counts**: If total score count is 0, apply `NoScores` rejection. If valid score count is 0, apply `NoValidScores` rejection. If valid score count is odd or does not match lobby size requirements, apply `LobbySizeMismatch` rejection. Otherwise, proceed. Valid scores are scores which are PreVerified or Verified.
 1. **Scoring Type**: If scoring type is not ScoreV2 or Lazer, apply `InvalidScoringType` rejection. Otherwise, proceed.
-1. **Team Type**: If team type is not TeamVs or HeadToHead, apply `InvalidTeamType` rejection. Otherwise, proceed.
+1. **Team Type**. All lobby sizes support `TeamVs`. Only a lobby size of one supports `HeadToHead`. Other modes receive `InvalidTeamType`.
 1. **Status Assignment**: If no rejection reasons were applied, set status to `PreVerified`. Otherwise, set to `PreRejected`.
 
 ## Match Checks
@@ -50,7 +50,7 @@ Each match is evaluated against the following checks. Warning checks are applied
 
 1. **Unexpected Beatmaps**: If games beyond the first 2 (sorted by start time) have `BeatmapNotPooled` rejection, apply `UnexpectedBeatmapsFound` warning.
 1. **Name Format**: If match name does not match pattern `(Team) vs. (Team)`, apply `UnexpectedNameFormat` warning.
-1. **Roster Integrity**: If players appear on both team rosters across valid games, apply `OverlappingRosters` warning.
+1. **Roster Integrity**: If players appear on both team rosters across valid games, apply `OverlappingRosters` unless the same two opponents are identified by player ID.
 
 ### Rejection Checks
 
@@ -58,14 +58,14 @@ Each match is evaluated against the following checks. Warning checks are applied
 1. **Game Counts**: If total game count is 0, apply `NoGames` rejection. If valid game count is 0, apply `NoValidGames` rejection. If valid game count < 3, apply `UnexpectedGameCount` rejection. If valid game count is 3-4, apply `LowGameCount` warning in addition to passing.
 1. **Name Prefix**: If match name does not start with tournament abbreviation (case-insensitive), apply `NamePrefixMismatch` rejection. Otherwise, proceed.
 
-### Head-to-Head Conversion
+### Head-to-head opponents
 
-For 1v1 tournaments (lobby size = 1), the system attempts to convert HeadToHead games to TeamVs format.
+A 1v1 match can include both `HeadToHead` and `TeamVs` games. The worker keeps the mode and score teams of each game. For lazer, the worker reads the mode recorded for each playlist item.
 
-1. **Eligibility**: Only runs if tournament lobby size is 1 and the match is played in Head-to-Head.
-1. **Validation**: Requires exactly 2 unique players across all match games, with each game having 1-2 valid scores.
-1. **Conversion**: Assigns Red/Blue teams based on player IDs and converts eligible HeadToHead games to TeamVs.
-1. **Failure**: If validation fails, apply `FailedTeamVsConversion` rejection to the match and affected games.
+1. Score checks run first. A referee who scored zero receives `ScoreBelowMinimum` and does not count as an opponent.
+1. Each eligible head-to-head game must have two distinct players. The same pair must play throughout the eligible games. The lobby title does not determine either side.
+1. When the pair is clear, a change of team colors does not change the opponents. A head-to-head game can also establish that two players on the same color in another game were opponents.
+1. If the pairing is ambiguous, the affected games and match receive “Unresolved 1v1 opponents” (`FailedTeamVsConversion`) and are `PreRejected`. Normal checks preserve existing `Verified` and `Rejected` decisions.
 
 ### Status Assignment
 
@@ -95,14 +95,14 @@ The tournament is evaluated against the following checks in order.
 | Game | `NoValidScores` | Zero PreVerified or Verified scores |
 | Game | `LobbySizeMismatch` | Valid score count is odd or does not match lobby size |
 | Game | `InvalidScoringType` | Not ScoreV2 or Lazer |
-| Game | `InvalidTeamType` | Not TeamVs or HeadToHead |
-| Game | `FailedTeamVsConversion` | H2H conversion failed (applied during match processing) |
+| Game | `InvalidTeamType` | Unsupported mode for the tournament lobby size |
+| Game | `FailedTeamVsConversion` | Unresolved 1v1 opponents |
 | Match | `NoEndTime` | End time is null or ≤ Unix epoch |
 | Match | `NoGames` | Zero games present |
 | Match | `NoValidGames` | Zero PreVerified or Verified games |
 | Match | `UnexpectedGameCount` | 1-2 valid games (< 3 required) |
 | Match | `NamePrefixMismatch` | Match name does not start with tournament abbreviation |
-| Match | `FailedTeamVsConversion` | H2H conversion failed (wrong player count or unexpected players) |
+| Match | `FailedTeamVsConversion` | Unresolved 1v1 opponents |
 | Tournament | `NoVerifiedMatches` | No matches with games or no verified matches |
 | Tournament | `NotEnoughVerifiedMatches` | Verified match ratio < 80% |
 
