@@ -257,6 +257,36 @@ export const cascadeTournamentRejection = (matches: AutomationMatch[]) => {
   }
 };
 
+/** Apply inherited reasons after all independent checks. A reviewed parent
+ * keeps its decision and its children still get their own checks. */
+export function cascadePreRejections(tournament: AutomationTournament) {
+  const { PreRejected } = VerificationStatus;
+  for (const match of tournament.matches) {
+    if (
+      tournament.verificationStatus === PreRejected &&
+      !isLockedVerificationStatus(match.verificationStatus)
+    ) {
+      match.verificationStatus = PreRejected;
+      match.rejectionReason |= MatchRejectionReason.RejectedTournament;
+    }
+    for (const game of match.games) {
+      if (
+        match.verificationStatus === PreRejected &&
+        !isLockedVerificationStatus(game.verificationStatus)
+      ) {
+        game.verificationStatus = PreRejected;
+        game.rejectionReason |= GameRejectionReason.RejectedMatch;
+      }
+      if (game.verificationStatus !== PreRejected) continue;
+      for (const score of game.scores) {
+        if (isLockedVerificationStatus(score.verificationStatus)) continue;
+        score.verificationStatus = PreRejected;
+        score.rejectionReason |= ScoreRejectionReason.RejectedGame;
+      }
+    }
+  }
+}
+
 export const resetVerificationState = (
   match: AutomationMatch,
   overrideVerifiedState: boolean

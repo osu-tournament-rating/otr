@@ -1,5 +1,6 @@
 import {
   GameRejectionReason,
+  ScoreRejectionReason,
   Team,
   TeamType,
   VerificationStatus,
@@ -19,15 +20,19 @@ type Candidate = {
   scores: readonly {
     playerId: number;
     verificationStatus: VerificationStatus;
+    rejectionReason?: number;
   }[];
 };
 
 const rosterReasons =
   GameRejectionReason.LobbySizeMismatch |
   GameRejectionReason.FailedTeamVsConversion |
-  GameRejectionReason.InvalidTeamType;
+  GameRejectionReason.InvalidTeamType |
+  GameRejectionReason.RejectedMatch;
 
-/** Old imports can have InvalidTeamType from the former converter. */
+/** Old imports can have InvalidTeamType from the former converter.
+ * Recover only real pairs. Scores rejected solely because of the game
+ * still identify opponents for the admin, never for verified statistics. */
 export function rosterGames<G extends Candidate>(
   games: readonly G[],
   verifiedOnly = false
@@ -49,9 +54,19 @@ export function rosterGames<G extends Candidate>(
     )
     .map((g) => ({
       ...g,
-      scores: g.scores.filter((s) => active(s.verificationStatus)),
+      scores: g.scores.filter(
+        (s) =>
+          active(s.verificationStatus) ||
+          (g.verificationStatus === VerificationStatus.PreRejected &&
+            s.verificationStatus === VerificationStatus.PreRejected &&
+            s.rejectionReason === ScoreRejectionReason.RejectedGame)
+      ),
     }))
-    .filter((g) => g.scores.length >= 2);
+    .filter((g) =>
+      g.verificationStatus === VerificationStatus.PreRejected
+        ? g.scores.length === 2
+        : g.scores.length >= 2
+    );
 }
 
 /** Give equivalent assignments one stable representation, including on retries. */
