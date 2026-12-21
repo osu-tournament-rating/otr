@@ -6,7 +6,7 @@ Stable matches and lazer rooms use the same reconciliation transaction. Both a s
 
 - Open **Edit match**, **Edit game**, or **Edit score**. **Protected fields** shows the current value and the latest observed osu! value. An edit link opens the original audit. A source link without an edit indicates a difference of unknown origin.
 - A field without a source stays protected. Refetch the match to obtain a comparison. Select a field and save to adopt the displayed source and allow subsequent updates. This also works when the two values agree. If another edit or refetch changes the comparison, reopen the editor.
-- **Excluded plays** in the match editor lists removed games and scores. Selecting a play and saving releases its exclusion. Refetch to import it if osu! still returns it. Scores removed individually remain excluded when their game is restored. A merged game contributes scores to its surviving game.
+- **Excluded plays** in the match editor lists removed games and scores. Selecting a play and saving releases its exclusion. Refetch to import it if osu! still returns it. Scores removed individually remain excluded when their game is restored. New deletions appear immediately, even before an older match's first comparison. A merged game contributes scores to its surviving game.
 - The normal verification and score override controls still apply. Refetch leaves existing placements intact. The processor still calculates placements during a rating run.
 
 ## Stored decisions

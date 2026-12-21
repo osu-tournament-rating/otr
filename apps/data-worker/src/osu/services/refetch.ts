@@ -71,6 +71,28 @@ export async function prepareRefetch(
     for (const row of moves.rows)
       historicalMoves.add(`${row.game_id}/${row.player_id}`);
   }
+  // A new, audited deletion can be explicitly released before an older
+  // match's first comparison. Honor that decision only for the named play.
+  // A later deletion still wins via removedScores and redirects below.
+  const releasedGames = new Set<number>();
+  const releasedScores = new Set<string>();
+  if (comparing) {
+    const releases = await tx.execute<{
+      osu_id: string;
+      player_id: number | null;
+    }>(sql`
+      SELECT play."osuGameId" AS osu_id,play."playerId" AS player_id
+      FROM match_audits a
+      CROSS JOIN LATERAL jsonb_to_recordset(a.changes #> '{excluded_plays,originalValue}')
+        AS play("osuGameId" bigint,"playerId" integer,"auditId" integer)
+      WHERE a.reference_id=${matchId} AND a.action_type=${AuditActionType.Updated}
+        AND a.action_user_id IS NOT NULL AND a.changes ? 'excluded_plays'
+        AND play."auditId" IS NOT NULL`);
+    for (const { osu_id, player_id } of releases.rows) {
+      if (player_id === null) releasedGames.add(Number(osu_id));
+      else releasedScores.add(`${osu_id}/${player_id}`);
+    }
+  }
   const knownGames = new Map(games.rows.map((g) => [Number(g.osu_id), g]));
   const targets = new Map(games.rows.map((g) => [g.id, g]));
   const knownScores = new Map(
@@ -117,7 +139,8 @@ export async function prepareRefetch(
     // A removed game has no target. A merged child contributes scores only.
     route(osuId: number) {
       if (redirects.has(osuId)) return redirects.get(osuId);
-      if (comparing && !knownGames.has(osuId)) pendingGames.add(osuId);
+      if (comparing && !knownGames.has(osuId) && !releasedGames.has(osuId))
+        pendingGames.add(osuId);
       return pendingGames.has(osuId) ? null : undefined;
     },
     skipScore(osuGameId: number, gameId: number, playerId: number) {
@@ -127,7 +150,12 @@ export async function prepareRefetch(
       const owner = knownScores.get(destination);
       if (removedScores.has(source) || historicalMoves.has(destination))
         return true;
-      if (comparing && owner === undefined)
+      if (
+        comparing &&
+        owner === undefined &&
+        !releasedGames.has(osuGameId) &&
+        !releasedScores.has(source)
+      )
         pendingScores.set(source, { osuGameId, playerId });
       if (pendingScores.has(source)) return true;
       if ((owner !== undefined && owner !== osuGameId) || seen.has(destination))

@@ -7,8 +7,8 @@ import type { RefetchExclusion } from '@/lib/orpc/schema/match';
 
 type Tx = Parameters<Parameters<DatabaseClient['transaction']>[0]>[0];
 
-// A merge redirect is never an option to restore. For legacy matches wait
-// until the first comparison has identified the full set of missing plays.
+// Show recorded deletions immediately. The first comparison can add
+// historical exclusions. Never offer a merge redirect or an occupied slot.
 export async function readExclusions(
   db: Pick<DatabaseClient, 'execute'>,
   id: number
@@ -26,8 +26,7 @@ export async function readExclusions(
       SELECT match_id,(s->>'osuGameId')::bigint,(s->>'playerId')::integer,NULL FROM legacy_refetches l,
         jsonb_array_elements(l.pending->'scores') s WHERE l.match_id=${id}
     ) plays
-    WHERE NOT EXISTS (SELECT FROM legacy_refetches WHERE match_id=${id} AND pending IS NULL)
-      AND NOT EXISTS (
+    WHERE NOT EXISTS (
         SELECT FROM games g JOIN game_scores s ON s.game_id=g.id
         WHERE g.match_id=plays.match_id AND s.player_id=plays.player_id
           AND (g.osu_id=plays.osu_id OR g.id=(

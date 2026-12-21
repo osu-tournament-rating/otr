@@ -1136,6 +1136,74 @@ describe.skipIf(!url)('MatchFetchService fetching a stable match', () => {
     expect(audit.rows).toEqual([{ decision: 'preserve' }]);
   });
 
+  it('honors released plays on the first comparison without importing other missing scores', async () => {
+    await refetch();
+    const [first, second] = await db
+      .select()
+      .from(schema.games)
+      .where(eq(schema.games.matchId, matchId))
+      .orderBy(schema.games.osuId);
+    const [red, blue] = await db
+      .select()
+      .from(schema.gameScores)
+      .where(eq(schema.gameScores.gameId, first!.id))
+      .orderBy(schema.gameScores.id);
+    await db
+      .delete(schema.gameScores)
+      .where(eq(schema.gameScores.id, blue!.id));
+    await db.insert(schema.legacyRefetches).values({ matchId });
+    await db.transaction((tx) =>
+      withAuditUserId(tx, 42, async () => {
+        await tx
+          .delete(schema.gameScores)
+          .where(eq(schema.gameScores.id, red!.id));
+        await tx.delete(schema.games).where(eq(schema.games.id, second!.id));
+        const [score] = await tx
+          .delete(schema.removedScores)
+          .where(eq(schema.removedScores.matchId, matchId))
+          .returning();
+        const [game] = await tx
+          .delete(schema.removedGames)
+          .where(eq(schema.removedGames.matchId, matchId))
+          .returning();
+        await tx.insert(schema.matchAudits).values({
+          referenceId: matchId,
+          referenceIdLock: matchId,
+          actionUserId: 42,
+          actionType: AuditActionType.Updated,
+          changes: {
+            excluded_plays: {
+              originalValue: [
+                {
+                  osuGameId: second!.osuId,
+                  playerId: null,
+                  auditId: game!.auditId,
+                },
+                {
+                  osuGameId: first!.osuId,
+                  playerId: red!.playerId,
+                  auditId: score!.auditId,
+                },
+              ],
+              newValue: null,
+            },
+          },
+        });
+      })
+    );
+    await refetch();
+    await refetch();
+    expect(await storedGames()).toHaveLength(3);
+    const scores = await storedScores();
+    expect(scores).toHaveLength(5);
+    expect(
+      scores
+        .filter((s) => s.gameOsuId === first!.osuId)
+        .map((s) => s.playerOsuId)
+    ).toEqual([RED_PLAYER.id]);
+    expect(scores.filter((s) => s.gameOsuId === second!.osuId)).toHaveLength(2);
+  });
+
   it('does not accept a partial first comparison as a complete historical baseline', async () => {
     await refetch();
     await pool.query('INSERT INTO legacy_refetches(match_id) VALUES ($1)', [

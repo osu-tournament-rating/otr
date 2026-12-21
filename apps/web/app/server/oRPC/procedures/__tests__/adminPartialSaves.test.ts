@@ -80,6 +80,30 @@ describe.skipIf(!testDatabaseUrl)('admin saves of edited fields only', () => {
     expect(new Date(t!.startTime!).toISOString()).toBe(startTime);
   });
 
+  it('can release a recorded deletion before the first historical comparison', async () => {
+    const id = seeded.matchIds[0]!;
+    await db.insert(schema.legacyRefetches).values({ matchId: id });
+    await db.transaction((tx) =>
+      withAuditUserId(tx, adminId, () =>
+        tx
+          .delete(schema.gameScores)
+          .where(eq(schema.gameScores.id, seeded.scoreIds[0]!))
+      )
+    );
+    const restorePlays = await readExclusions(db, id);
+    expect(restorePlays).toHaveLength(1);
+    expect(restorePlays[0]?.auditId).toBeGreaterThan(0);
+    await updateMatchAdminHandler({
+      input: { id, restorePlays },
+      context: context(),
+    });
+    expect(await readExclusions(db, id)).toEqual([]);
+    const legacy = await db.query.legacyRefetches.findFirst({
+      where: eq(schema.legacyRefetches.matchId, id),
+    });
+    expect(legacy?.pending).toBeNull();
+  });
+
   it('restores only the selected deleted play on the next refetch and audits the release', async () => {
     const id = seeded.matchIds[0]!;
     const gameId = seeded.gameIds[0]!;
