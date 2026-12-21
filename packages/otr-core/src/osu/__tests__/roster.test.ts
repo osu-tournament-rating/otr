@@ -92,38 +92,23 @@ describe('fixed match rosters', () => {
       ])
     ).toEqual({ first: 2, second: 1, ties: 1 });
   });
-  it('excludes independent score failures when recovering a pre-rejected pair', () => {
-    const original = play(1, 1, 2);
+  it('requires an eligible pair even when the game is held for a roster decision', () => {
     const held = {
-      ...original,
+      ...play(1, 1, 2),
       verificationStatus: VerificationStatus.PreRejected,
-      rejectionReason:
-        GameRejectionReason.FailedTeamVsConversion |
-        GameRejectionReason.RejectedMatch,
-      scores: original.scores.map((s) => ({
-        ...s,
-        verificationStatus: VerificationStatus.PreRejected,
-        rejectionReason: ScoreRejectionReason.RejectedGame,
-      })),
+      rejectionReason: GameRejectionReason.FailedTeamVsConversion,
     };
-    const failing = {
-      ...held.scores[0]!,
-      playerId: 3,
-      rejectionReason:
-        ScoreRejectionReason.RejectedGame |
-        ScoreRejectionReason.ScoreBelowMinimum,
+    const extra = { ...held.scores[0]!, playerId: 3 };
+    const excluded = {
+      ...extra,
+      verificationStatus: VerificationStatus.PreRejected,
+      rejectionReason: ScoreRejectionReason.RejectedGame,
     };
-    const good = { ...held.scores[0]!, playerId: 3 };
     const candidates = rosterGames([
-      { ...held, scores: [...held.scores, failing] },
-      { ...held, id: 2, scores: [...held.scores, good] },
-      {
-        ...held,
-        id: 3,
-        rejectionReason:
-          GameRejectionReason.RejectedMatch |
-          GameRejectionReason.BeatmapNotPooled,
-      },
+      { ...held, scores: [...held.scores, excluded] },
+      { ...held, id: 2, scores: [...held.scores, extra] },
+      { ...held, id: 3, rejectionReason: GameRejectionReason.RejectedMatch },
+      { ...held, id: 4, rejectionReason: GameRejectionReason.BeatmapNotPooled },
     ]);
     expect(candidates).toEqual([held]);
     expect(rosterGames([held], true)).toEqual([]);

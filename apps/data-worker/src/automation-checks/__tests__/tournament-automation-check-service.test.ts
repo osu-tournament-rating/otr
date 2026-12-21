@@ -498,13 +498,16 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
     });
   });
 
-  it('checks the rows around the admin decisions', async () => {
-    const persisted = await runChecks(
-      { ...reviewedTournament(), verificationStatus: Verified },
-      false
-    );
+  it('keeps a passing match and its children when the tournament falls below 80%', async () => {
+    const persisted = await runChecks(reviewedTournament(), false);
 
     expect(persisted).toMatchObject({
+      'tournaments:1': [
+        PreRejected,
+        TournamentRejectionReason.NotEnoughVerifiedMatches,
+      ],
+      'matches:1': [Rejected, MatchRejectionReason.None],
+      'matches:2': [Verified, MatchRejectionReason.None],
       'matches:3': [PreVerified, MatchRejectionReason.None],
       'games:303': [PreVerified, GameRejectionReason.None],
       'games:304': [PreVerified, GameRejectionReason.None],
@@ -596,7 +599,7 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
       }),
     ],
   });
-  it('propagates a failed tournament to games and scores without changing admin decisions', async () => {
+  it('keeps independent check results and admin decisions under a pre-rejected match', async () => {
     const row = mixedRow();
     const m = row.matches[0]!;
     m.name = 'Wrong prefix';
@@ -611,23 +614,15 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
         PreRejected,
         TournamentRejectionReason.NoVerifiedMatches,
       ],
-      'matches:2': [
-        PreRejected,
-        MatchRejectionReason.NamePrefixMismatch |
-          MatchRejectionReason.RejectedTournament,
-      ],
-      'games:201': [PreRejected, GameRejectionReason.RejectedMatch],
-      'game_scores:2011': [PreRejected, ScoreRejectionReason.RejectedGame],
-      'game_scores:2012': [PreRejected, ScoreRejectionReason.RejectedGame],
+      'matches:2': [PreRejected, MatchRejectionReason.NamePrefixMismatch],
+      'games:201': [PreVerified, GameRejectionReason.None],
+      'game_scores:2011': [PreVerified, ScoreRejectionReason.None],
+      'game_scores:2012': [PreVerified, ScoreRejectionReason.None],
       'game_scores:2021': [Verified, 0],
-      'game_scores:2022': [PreRejected, ScoreRejectionReason.RejectedGame],
-      'games:203': [
-        PreRejected,
-        GameRejectionReason.LobbySizeMismatch |
-          GameRejectionReason.RejectedMatch,
-      ],
+      'game_scores:2022': [PreVerified, ScoreRejectionReason.None],
+      'games:203': [PreRejected, GameRejectionReason.LobbySizeMismatch],
       'game_scores:2031': [Rejected, 0],
-      'game_scores:2032': [PreRejected, ScoreRejectionReason.RejectedGame],
+      'game_scores:2032': [PreVerified, ScoreRejectionReason.None],
       'games:204': [Verified, 0],
       'game_scores:2041': [PreVerified, 0],
     });
@@ -666,28 +661,15 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
       'matches:2': [
         PreRejected,
         MatchRejectionReason.NamePrefixMismatch |
-          MatchRejectionReason.UnexpectedGameCount |
-          MatchRejectionReason.RejectedTournament,
+          MatchRejectionReason.UnexpectedGameCount,
       ],
-      'games:201': [
-        PreRejected,
-        GameRejectionReason.LobbySizeMismatch |
-          GameRejectionReason.RejectedMatch,
-      ],
-      'game_scores:2011': [PreRejected, ScoreRejectionReason.RejectedGame],
-      'game_scores:2012': [PreRejected, ScoreRejectionReason.RejectedGame],
-      'game_scores:2013': [PreRejected, ScoreRejectionReason.RejectedGame],
-      'games:202': [PreRejected, GameRejectionReason.RejectedMatch],
-      'game_scores:2023': [
-        PreRejected,
-        ScoreRejectionReason.ScoreBelowMinimum |
-          ScoreRejectionReason.RejectedGame,
-      ],
-      'games:203': [
-        PreRejected,
-        GameRejectionReason.LobbySizeMismatch |
-          GameRejectionReason.RejectedMatch,
-      ],
+      'games:201': [PreRejected, GameRejectionReason.LobbySizeMismatch],
+      'game_scores:2011': [PreVerified, ScoreRejectionReason.None],
+      'game_scores:2012': [PreVerified, ScoreRejectionReason.None],
+      'game_scores:2013': [PreVerified, ScoreRejectionReason.None],
+      'games:202': [PreVerified, GameRejectionReason.None],
+      'game_scores:2023': [PreRejected, ScoreRejectionReason.ScoreBelowMinimum],
+      'games:203': [PreRejected, GameRejectionReason.LobbySizeMismatch],
     });
   });
 
@@ -701,7 +683,7 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
         MatchRejectionReason.FailedTeamVsConversion
     ).toBeTruthy();
   });
-  it('distinguishes a same-color rejection from the inherited rejection on native games', async () => {
+  it('holds only the unresolved same-color game when the other maps use native teams', async () => {
     const row = mixedRow();
     for (const g of row.matches[0]!.games) {
       g.teamType = TeamType.TeamVs;
@@ -715,10 +697,7 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
         GameRejectionReason.FailedTeamVsConversion
     ).toBeTruthy();
     expect(state['matches:2']![0]).toBe(PreRejected);
-    expect(state['games:202']).toEqual([
-      PreRejected,
-      GameRejectionReason.RejectedMatch,
-    ]);
+    expect(state['games:202']).toEqual([PreVerified, 0]);
   });
   it('honors a confirmed roster without clearing independent game rejections', async () => {
     const row = mixedRow();
@@ -758,17 +737,9 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
     games[0]!.gameScores[0]!.playerId = 3;
     for (const game of games.slice(1)) game.gameScores[0]!.team = Team.Red;
     expect(await runChecks(row, false)).toMatchObject({
-      'games:201': [
-        PreRejected,
-        GameRejectionReason.FailedTeamVsConversion |
-          GameRejectionReason.RejectedMatch,
-      ],
-      'games:202': [PreRejected, GameRejectionReason.RejectedMatch],
-      'matches:2': [
-        PreRejected,
-        MatchRejectionReason.FailedTeamVsConversion |
-          MatchRejectionReason.RejectedTournament,
-      ],
+      'games:201': [PreRejected, GameRejectionReason.FailedTeamVsConversion],
+      'games:202': [PreVerified, GameRejectionReason.None],
+      'matches:2': [PreRejected, MatchRejectionReason.FailedTeamVsConversion],
     });
   });
 
@@ -780,15 +751,11 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
     for (const g of rest) g.gameScores[0]!.team = Team.Red;
     expect(await runChecks(row, false)).toMatchObject({
       'games:201': [Verified, 0],
-      'matches:2': [
-        PreRejected,
-        MatchRejectionReason.FailedTeamVsConversion |
-          MatchRejectionReason.RejectedTournament,
-      ],
+      'matches:2': [PreRejected, MatchRejectionReason.FailedTeamVsConversion],
     });
   });
 
-  it('pre-rejects all three scores in an oversized game and keeps the valid TeamVs games', async () => {
+  it('pre-rejects an oversized game but keeps its passing scores and valid TeamVs games', async () => {
     const row = mixedRow();
     const [first, ...rest] = row.matches[0]!.games;
     first!.gameScores.push(
@@ -796,9 +763,9 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
     );
     for (const g of rest) g.gameScores[0]!.team = Team.Red;
     expect(await runChecks(row, false)).toMatchObject({
-      'game_scores:2011': [PreRejected, ScoreRejectionReason.RejectedGame],
-      'game_scores:2012': [PreRejected, ScoreRejectionReason.RejectedGame],
-      'game_scores:2013': [PreRejected, ScoreRejectionReason.RejectedGame],
+      'game_scores:2011': [PreVerified, ScoreRejectionReason.None],
+      'game_scores:2012': [PreVerified, ScoreRejectionReason.None],
+      'game_scores:2013': [PreVerified, ScoreRejectionReason.None],
       'games:201': [PreRejected, GameRejectionReason.LobbySizeMismatch],
       'games:202': [PreVerified, 0],
       'matches:2': [PreVerified, 0],
@@ -897,22 +864,14 @@ describe('TournamentAutomationCheckService and admin decisions', () => {
   });
 
   it('checks admin decisions again when asked to override them', async () => {
-    const row = reviewedTournament();
-    // Keep at least three eligible games in each match after the reset.
-    row.matches[1]!.games.push(gameRow({ id: 205, matchId: 2 }));
-    row.matches[2]!.games.push(gameRow({ id: 306, matchId: 3 }));
-    const persisted = await runChecks(row, true);
+    const persisted = await runChecks(reviewedTournament(), true);
 
     expect(persisted).toMatchObject({
       'matches:1': [PreVerified, MatchRejectionReason.None],
       'games:101': [PreVerified, GameRejectionReason.None],
       'game_scores:1011': [PreVerified, ScoreRejectionReason.None],
       'games:204': [PreRejected, GameRejectionReason.InvalidTeamType],
-      'game_scores:2011': [
-        PreRejected,
-        ScoreRejectionReason.ScoreBelowMinimum |
-          ScoreRejectionReason.RejectedGame,
-      ],
+      'game_scores:2011': [PreRejected, ScoreRejectionReason.ScoreBelowMinimum],
     });
   });
 
