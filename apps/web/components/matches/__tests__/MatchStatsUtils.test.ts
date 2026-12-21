@@ -95,7 +95,13 @@ function createMatch(): MatchDetail {
     },
     games: [
       { verificationStatus: VerificationStatus.PreVerified },
-      { verificationStatus: VerificationStatus.Verified,scores:[{verificationStatus:VerificationStatus.Verified},{verificationStatus:VerificationStatus.Verified}] },
+      {
+        verificationStatus: VerificationStatus.Verified,
+        scores: [
+          { verificationStatus: VerificationStatus.Verified },
+          { verificationStatus: VerificationStatus.Verified },
+        ],
+      },
     ],
   } as unknown as MatchDetail;
 }
@@ -146,26 +152,64 @@ describe('match statistics processing', () => {
     });
   });
 
-  it('excludes games with only one verified player from the rated count and chart',()=>{
-    const match=createMatch();
-    const partial={verificationStatus:VerificationStatus.Verified,scores:[
-      {team:Team.Red,playerId:10,score:2000,verificationStatus:VerificationStatus.Verified},
-      {team:Team.Blue,playerId:20,score:1000,verificationStatus:VerificationStatus.Rejected}
-    ]} as Game;
+  it('excludes games with only one verified player from the rated count and chart', () => {
+    const match = createMatch();
+    const partial = {
+      verificationStatus: VerificationStatus.Verified,
+      scores: [
+        {
+          team: Team.Red,
+          playerId: 10,
+          score: 2000,
+          verificationStatus: VerificationStatus.Verified,
+        },
+        {
+          team: Team.Blue,
+          playerId: 20,
+          score: 1000,
+          verificationStatus: VerificationStatus.Rejected,
+        },
+      ],
+    } as Game;
     match.games.push(partial);
-    const summary=calculateHighlightStats(processMatchStatistics(match,match.players),match);
-    expect(summary.find(s=>s.id==='rated-games')?.value).toBe('1');
+    const summary = calculateHighlightStats(
+      processMatchStatistics(match, match.players),
+      match
+    );
+    expect(summary.find((s) => s.id === 'rated-games')?.value).toBe('1');
     expect(buildTeamScoreChartData([partial])).toEqual([]);
   });
 
-  it('identifies a mixed pair before the weekly run creates match rosters',()=>{
-    const game=(teamType:TeamType,team:Team)=>({
-      teamType,verificationStatus:VerificationStatus.Verified,
-      scores:[20,10].map(playerId=>({playerId,team,verificationStatus:VerificationStatus.Verified})),
+  it('identifies a mixed pair before the weekly run creates match rosters', () => {
+    const game = (teamType: TeamType, team: Team) => ({
+      teamType,
+      verificationStatus: VerificationStatus.Verified,
+      scores: [20, 10].map((playerId) => ({
+        playerId,
+        team,
+        verificationStatus: VerificationStatus.Verified,
+      })),
     });
-    const match={...createMatch(),rosters:[],tournament:{id:1,name:'Cup',abbreviation:'TT',ruleset:0,lobbySize:1},games:[game(TeamType.HeadToHead,Team.NoTeam),game(TeamType.TeamVs,Team.Blue)]} as unknown as MatchDetail;
-    expect(duelParticipants(match)).toEqual([{id:10,name:'Red player'},{id:20,name:'Blue player'}]);
-    match.tournament!.lobbySize=2;
+    const match = {
+      ...createMatch(),
+      rosters: [],
+      tournament: {
+        id: 1,
+        name: 'Cup',
+        abbreviation: 'TT',
+        ruleset: 0,
+        lobbySize: 1,
+      },
+      games: [
+        game(TeamType.HeadToHead, Team.NoTeam),
+        game(TeamType.TeamVs, Team.Blue),
+      ],
+    } as unknown as MatchDetail;
+    expect(duelParticipants(match)).toEqual([
+      { id: 10, name: 'Red player' },
+      { id: 20, name: 'Blue player' },
+    ]);
+    match.tournament!.lobbySize = 2;
     expect(duelParticipants(match)).toBeUndefined();
   });
 

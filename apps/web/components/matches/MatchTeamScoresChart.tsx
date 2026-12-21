@@ -65,6 +65,7 @@ export function buildTeamScoreChartData(
     const verifiedScores = game.scores.filter(
       (score) => score.verificationStatus === VerificationStatus.Verified
     );
+    if (verifiedScores.length < 2) return [];
     const firstScores = verifiedScores.filter((score) =>
       playerIds ? score.playerId === playerIds[0] : score.team === Team.Red
     );
@@ -223,7 +224,7 @@ export default function MatchTeamScoresChart({
           config={{}}
           className="aspect-auto h-60 w-full sm:h-72"
           role="img"
-          aria-label={`${title}. ${labels[0]} won ${count('first')}, ${labels[1]} won ${count('second')}, and ${formatCountOf(ties, 'game')} ${ties === 1 ? 'was' : 'were'} tied.`}
+          aria-label={`Line chart of verified ${duel ? 'player' : 'team'} scores. ${labels[0]} won ${count('first')}, ${labels[1]} won ${count('second')}, and ${formatCountOf(ties, 'game')} ${ties === 1 ? 'was' : 'were'} tied.`}
         >
           <LineChart data={chartData} margin={CHART_MARGIN}>
             <CartesianGrid {...chartGridProps} />

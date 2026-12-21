@@ -146,7 +146,7 @@ export default function GameCard({
       ) : byPlayer ? (
         <div
           data-team="NoTeam"
-          className="team-container grid grid-cols-1 gap-1 lg:grid-cols-2"
+          className="team-container order-none grid grid-cols-1 gap-1 lg:grid-cols-2"
         >
           {renderScores(
             [...game.scores].sort(

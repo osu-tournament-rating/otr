@@ -224,7 +224,7 @@ export const BeatmapTierBreakdownSchema = z.object({
 });
 
 /**
- * Cohort-standardized closeness of this beatmap's Team Vs games: each game's
+ * Cohort-standardized closeness of this beatmap's Team Vs and HeadToHead 1v1 games: each game's
  * `logRatio = ln(winning score / losing score)` standardized against the
  * `(ruleset, team size)` baseline in `lib/beatmaps/closeness-baselines`.
  */
@@ -234,14 +234,14 @@ export const BeatmapClosenessSummarySchema = z.object({
     .int()
     .nonnegative()
     .describe(
-      'Fully verified TeamVs games on this beatmap with exactly two equal-sized rosters and a non-zero losing score. The population behind every other field here.'
+      'Fully verified TeamVs and HeadToHead 1v1 games on this beatmap with exactly two equal-sized rosters and a non-zero losing score. The population behind every other field here.'
     ),
   excludedUnverifiedGameCount: z
     .number()
     .int()
     .nonnegative()
     .describe(
-      'TeamVs games on this beatmap with scores from exactly two teams that are not verified at every level (tournament, match and game). A history figure only: it explains why gameCount can be small, and is never an input to any statistic in this object.'
+      'Games missing verification at the tournament, match, or game level. Includes TeamVs games with two teams and HeadToHead 1v1 games with two players. This count does not affect closeness statistics.'
     ),
   cohort: z
     .object({

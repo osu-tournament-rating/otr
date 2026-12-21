@@ -4,6 +4,7 @@ import {
   PlayerMatchStats,
   RatingAdjustment,
 } from '@/lib/orpc/schema/match';
+import { resolveDuel } from '@otr/core/osu/duel';
 import { type Ruleset, Team, VerificationStatus } from '@otr/core/osu';
 import { TierName, getTierFromRating } from '@/lib/utils/tierData';
 import {
@@ -211,9 +212,7 @@ export function calculateHighlightStats(
     return [];
   }
 
-  const ratedGames = (match.games ?? []).filter(
-    (game) => game.verificationStatus === VerificationStatus.Verified
-  ).length;
+  const ratedGames = countedGames(match.games).length;
   const playersWithRatings = players.filter(
     (player): player is ProcessedPlayerStats & { ratingAfter: number } =>
       player.ratingAfter !== null
@@ -295,25 +294,38 @@ export function formatAverage(value: number): string {
   return formatNumber(value, { decimals: 1 });
 }
 
-/** The worker stores two singleton neutral rosters when colors cannot
- * identify the opponents across the entire match. */
+// Mirror the processor's eligibility check before calculating a result.
+function countedGames(games: MatchDetail['games']) {
+  return games
+    .filter((g) => g.verificationStatus === VerificationStatus.Verified)
+    .map((g) => ({
+      teamType: g.teamType,
+      scores: g.scores.filter(
+        (s) => s.verificationStatus === VerificationStatus.Verified
+      ),
+    }))
+    .filter((g) => g.scores.length >= 2);
+}
+
+/** Use the stored neutral pair when available. Before the first stats
+ * run, apply the same opponent check to the verified games. */
 export function duelParticipants(
-  match: Pick<MatchDetail, 'rosters' | 'players'>
+  match: Pick<MatchDetail, 'rosters' | 'players' | 'games' | 'tournament'>
 ) {
-  if (
-    match.rosters.length !== 2 ||
-    !match.rosters.every((r) => r.team === Team.NoTeam && r.roster.length === 1)
-  )
-    return;
-  const participants = match.rosters
-    .map((r) => {
-      const id = r.roster[0]!;
-      return {
-        id,
-        name:
-          match.players.find((p) => p.id === id)?.username ?? `Player #${id}`,
-      };
-    })
-    .sort((a, b) => a.id - b.id);
-  return [participants[0]!, participants[1]!] as const;
+  const ids =
+    match.rosters.length === 2 &&
+    match.rosters.every((r) => r.team === Team.NoTeam && r.roster.length === 1)
+      ? match.rosters.map((r) => r.roster[0]!)
+      : match.rosters.length === 0 && match.tournament?.lobbySize === 1
+        ? resolveDuel(match.tournament.lobbySize, countedGames(match.games))
+        : null;
+  if (!ids || ids[0] === ids[1]) return;
+  const participant = (id: number) => ({
+    id,
+    name: match.players.find((p) => p.id === id)?.username ?? `Player #${id}`,
+  });
+  return [
+    participant(Math.min(...ids)),
+    participant(Math.max(...ids)),
+  ] as const;
 }

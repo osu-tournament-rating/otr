@@ -18,7 +18,8 @@ import {
 } from '@/lib/kit/status/reasons';
 import { cn } from '@/lib/utils';
 
-import { parseTeamNames, type MatchRow } from './matchRow';
+import { getMatchDisplayName } from '@/components/matches/matchName';
+import type { MatchRow } from './matchRow';
 
 /** Why a match shows no result: a rejected one never gets one. */
 function getMissingResultText(status: VerificationStatus) {
@@ -92,52 +93,15 @@ function Scoreline({ match }: { match: MatchRow }) {
   );
 }
 
-// Below `lg` the title has a phone's width beside the result: the names
-// wrap instead of both truncating; from `lg` they share one line.
-const TEAM_NAME_CLASSES = 'min-w-0 break-words lg:truncate';
-
-/** The match name; with two teams, the winner first and the loser muted. */
+/** A lobby title gives no reliable mapping between names and team colors. */
 function MatchTitle({ match }: { match: MatchRow }) {
-  const name = match.name || `Match ${match.id}`;
-  const teams = parseTeamNames(match.name);
-
-  const content = (() => {
-    if (!teams) return <span className={TEAM_NAME_CLASSES}>{name}</span>;
-
-    const winRecord = match.winRecord;
-    const decided =
-      winRecord !== null &&
-      !winRecord.isTied &&
-      (winRecord.winnerTeam === Team.Red || winRecord.winnerTeam === Team.Blue);
-    const blueWon = decided && winRecord.winnerTeam === Team.Blue;
-
-    return (
-      <>
-        <span className={TEAM_NAME_CLASSES}>
-          {blueWon ? teams.blue : teams.red}
-        </span>
-        <span className="shrink-0 text-xs font-normal text-muted-foreground">
-          vs
-        </span>
-        <span
-          className={cn(
-            TEAM_NAME_CLASSES,
-            decided && 'font-normal text-muted-foreground'
-          )}
-        >
-          {blueWon ? teams.red : teams.blue}
-        </span>
-      </>
-    );
-  })();
-
   return (
     <Link
       href={`/matches/${match.id}`}
       prefetch={false}
-      className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 rounded-sm font-medium text-foreground transition-colors outline-none hover:text-link focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:flex-nowrap"
+      className="min-w-0 rounded-sm font-medium break-words text-foreground transition-colors outline-none hover:text-link focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:truncate"
     >
-      {content}
+      {getMatchDisplayName(match)}
     </Link>
   );
 }
