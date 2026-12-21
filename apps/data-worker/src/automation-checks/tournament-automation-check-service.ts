@@ -37,6 +37,7 @@ import {
   applyMatchAutomationResult,
   applyScoreAutomationResult,
   captureTournamentProcessingState,
+  cascadePreRejections,
   cascadeTournamentRejection,
   determinePostTournamentStatus,
   isLockedVerificationStatus,
@@ -403,6 +404,8 @@ export class TournamentAutomationCheckService {
       );
       tournament.rejectionReason = tournamentRejectionReason;
     }
+
+    cascadePreRejections(tournament);
 
     const processingState = captureTournamentProcessingState(
       tournament,

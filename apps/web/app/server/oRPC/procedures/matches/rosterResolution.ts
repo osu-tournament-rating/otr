@@ -12,6 +12,7 @@ import {
   sql,
 } from 'drizzle-orm';
 
+import { resolveDuel } from '@otr/core/osu/duel';
 import { withAdminEdit } from '@otr/core/db';
 import * as schema from '@otr/core/db/schema';
 import { enqueueJob, JobQueue } from '@otr/core/jobs';
@@ -58,6 +59,7 @@ function activePlays(db: Reader, condition: SQL) {
       team: gameScores.team,
       score: gameScores.score,
       scoreStatus: gameScores.verificationStatus,
+      scoreReason: gameScores.rejectionReason,
     })
     .from(games)
     .innerJoin(matches, eq(matches.id, games.matchId))
@@ -83,6 +85,7 @@ function eligiblePlays(
         score: s.score,
         team: s.team,
         verificationStatus: s.scoreStatus,
+        rejectionReason: s.scoreReason,
       })),
     })
   );
@@ -122,25 +125,22 @@ export async function rosterIssues(db: Reader, tournamentIds?: number[]) {
       )
     )
     .orderBy(asc(tournaments.name), asc(matches.id));
-  // Until the next automation pass, a valid decision supersedes the
-  // previous rejection. A changed lineup makes that decision stale.
+  // Earlier checks flagged oversized games and unsupported team types.
+  // An unambiguous duel or a match with no pair cannot use a roster fix.
+  // Keep explicit holds and stale admin decisions visible.
   const ids = candidates
-    .filter((x) => x.decision && x.reason === 'checks')
+    .filter((x) => x.reason === 'checks')
     .map((x) => x.matchId);
   const byMatch = Map.groupBy(
     ids.length ? await activePlays(db, inArray(games.matchId, ids)) : [],
     (r) => r.matchId
   );
-  return candidates.flatMap(({ decision, ...item }) =>
-    decision &&
-    item.reason === 'checks' &&
-    validRosters(
-      eligiblePlays(byMatch.get(item.matchId) ?? [], false),
-      decision
-    )
-      ? []
-      : [item]
-  );
+  return candidates.flatMap(({ decision, ...item }) => {
+    if (item.reason !== 'checks') return [item];
+    const games = eligiblePlays(byMatch.get(item.matchId) ?? [], false);
+    if (decision) return validRosters(games, decision) ? [] : [item];
+    return !games.length || resolveDuel(1, games) ? [] : [item];
+  });
 }
 
 export async function readRoster(db: Reader, matchId: number) {

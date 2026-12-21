@@ -64,15 +64,6 @@ export class GameAutomationChecks {
       this.checkTeamType(game, tournament.lobbySize)
     );
 
-    // A rejected warmup cannot establish or invalidate a pairing.
-    if (
-      rejection === GameRejectionReason.LobbySizeMismatch &&
-      tournament.lobbySize === 1 &&
-      game.teamType === TeamType.HeadToHead &&
-      countValidScores(game.scores).length > 2
-    ) {
-      rejection |= GameRejectionReason.FailedTeamVsConversion;
-    }
     return rejection;
   }
 
