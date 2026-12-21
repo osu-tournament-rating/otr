@@ -32,7 +32,6 @@ import { RulesetSelectContent } from '@/components/tournaments/TournamentFieldOp
 import {
   Form,
   FormControl,
-  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -358,7 +357,9 @@ export default function ScoreEditDialog({
 
             <div className="grid items-start gap-4 sm:grid-cols-3">
               <FormItem>
-                <FormLabel>Raw score</FormLabel>
+                <FormFieldLabel info="The total osu! reported">
+                  Raw score
+                </FormFieldLabel>
                 <FormControl>
                   {/* Read-only, so it reads as a count: 630,298. */}
                   <Input
@@ -367,10 +368,11 @@ export default function ScoreEditDialog({
                     value={formatCount(score.rawScore)}
                   />
                 </FormControl>
-                <FormDescription>The total osu! reported.</FormDescription>
               </FormItem>
               <FormItem>
-                <FormLabel>Adjusted score</FormLabel>
+                <FormFieldLabel info="The total after automatic adjustments such as mod multipliers">
+                  Adjusted score
+                </FormFieldLabel>
                 <FormControl>
                   <Input
                     disabled
@@ -383,17 +385,21 @@ export default function ScoreEditDialog({
                     placeholder="None"
                   />
                 </FormControl>
-                <FormDescription>
-                  The total after automatic adjustments made during ingestion,
-                  such as mod multipliers.
-                </FormDescription>
               </FormItem>
               <FormField
                 control={form.control}
                 name="scoreOverride"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Score override</FormLabel>
+                    <FormFieldLabel
+                      info={
+                        field.value == null
+                          ? `Uses ${formatCount(fallbackScore)} when empty`
+                          : 'Used in place of the adjusted score'
+                      }
+                    >
+                      Score override
+                    </FormFieldLabel>
                     <FormControl>
                       <Input
                         className={changedFieldClass(fieldState)}
@@ -406,11 +412,6 @@ export default function ScoreEditDialog({
                         }
                       />
                     </FormControl>
-                    <FormDescription>
-                      {field.value == null
-                        ? `Empty falls back to ${formatCount(fallbackScore)}.`
-                        : 'Used in place of the adjusted score.'}
-                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
