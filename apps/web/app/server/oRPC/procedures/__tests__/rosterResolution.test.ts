@@ -354,7 +354,7 @@ describe.skipIf(!testDatabaseUrl)('roster resolution', () => {
     expect(await rosterIssues(db, [tid])).toEqual([]);
   });
 
-  it('keeps an actionable decision after the scores inherit pre-rejection', async () => {
+  it('offers only passing scores for roster decisions on pre-rejected games', async () => {
     await db
       .delete(schema.matchRosterIssues)
       .where(eq(schema.matchRosterIssues.matchId, mid));
@@ -362,22 +362,33 @@ describe.skipIf(!testDatabaseUrl)('roster resolution', () => {
       .update(schema.matches)
       .set({
         verificationStatus: VerificationStatus.PreRejected,
-        rejectionReason:
-          MatchRejectionReason.FailedTeamVsConversion |
-          MatchRejectionReason.RejectedTournament,
+        rejectionReason: MatchRejectionReason.FailedTeamVsConversion,
       })
       .where(eq(schema.matches.id, mid));
     await db
       .update(schema.games)
       .set({
         verificationStatus: VerificationStatus.PreRejected,
-        rejectionReason:
-          GameRejectionReason.FailedTeamVsConversion |
-          GameRejectionReason.RejectedMatch,
+        rejectionReason: GameRejectionReason.FailedTeamVsConversion,
       })
       .where(eq(schema.games.matchId, mid));
-    await db.execute(sql`UPDATE game_scores SET verification_status=${VerificationStatus.PreRejected}, rejection_reason=${ScoreRejectionReason.RejectedGame}
+    await db.execute(sql`UPDATE game_scores SET verification_status=${VerificationStatus.PreVerified}
       WHERE game_id IN (SELECT id FROM games WHERE match_id=${mid})`);
+    await db
+      .update(schema.gameScores)
+      .set({
+        verificationStatus: VerificationStatus.PreRejected,
+        rejectionReason: ScoreRejectionReason.RejectedGame,
+      })
+      .where(eq(schema.gameScores.id, sid));
+    expect((await review()).games).toHaveLength(2);
+    await db
+      .update(schema.gameScores)
+      .set({
+        verificationStatus: VerificationStatus.PreVerified,
+        rejectionReason: 0,
+      })
+      .where(eq(schema.gameScores.id, sid));
     expect(await rosterIssues(db, [tid])).toMatchObject([
       { matchId: mid, reason: 'checks' },
     ]);

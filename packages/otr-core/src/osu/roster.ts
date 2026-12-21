@@ -1,7 +1,6 @@
 import { resolveDuel } from './duel';
 import {
   GameRejectionReason,
-  ScoreRejectionReason,
   Team,
   TeamType,
   VerificationStatus,
@@ -21,19 +20,17 @@ type Candidate = {
   scores: readonly {
     playerId: number;
     verificationStatus: VerificationStatus;
-    rejectionReason?: number;
   }[];
 };
 
 const rosterReasons =
   GameRejectionReason.LobbySizeMismatch |
   GameRejectionReason.FailedTeamVsConversion |
-  GameRejectionReason.InvalidTeamType |
-  GameRejectionReason.RejectedMatch;
+  GameRejectionReason.InvalidTeamType;
 
 /** Old imports can have InvalidTeamType from the former converter.
- * Recover only real pairs. Scores rejected solely because of the game
- * still identify opponents for the admin, never for verified statistics. */
+ * A pre-rejected game can supply a pair for review only when exactly
+ * two scores independently passed their checks. */
 export function rosterGames<G extends Candidate>(
   games: readonly G[],
   verifiedOnly = false
@@ -55,13 +52,7 @@ export function rosterGames<G extends Candidate>(
     )
     .map((g) => ({
       ...g,
-      scores: g.scores.filter(
-        (s) =>
-          active(s.verificationStatus) ||
-          (g.verificationStatus === VerificationStatus.PreRejected &&
-            s.verificationStatus === VerificationStatus.PreRejected &&
-            s.rejectionReason === ScoreRejectionReason.RejectedGame)
-      ),
+      scores: g.scores.filter((s) => active(s.verificationStatus)),
     }))
     .filter((g) =>
       g.verificationStatus === VerificationStatus.PreRejected
