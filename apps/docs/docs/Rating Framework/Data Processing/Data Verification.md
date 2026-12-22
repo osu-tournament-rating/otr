@@ -34,7 +34,7 @@ The [roster queue](https://otr.stagec.net/admin/rosters) lists matches that a wo
 
 1. Check **Maximum roster size** against the tournament rules. This includes substitutes. Leave the field blank if the limit is unknown.
 1. Select **Resolve rosters**. For two players with the same color, confirm that they were opponents. For a rotation, use the team sheet to assign the indicated player to Team 1 or Team 2. Players in the same game must be on opposite sides.
-1. If the assignments conflict, follow the link to the relevant game or match. Check for an extra game, a missing score or a player who did not compete. Changing a winner cannot fix a conflicting pairing.
+1. If the assignments conflict, compare the games listed as conflicting with **Likely teams**, the two teams that fit the most games. If the conflict is with another match, follow its link. Check for an extra game, a missing score or a player who did not compete. Changing a winner cannot fix a conflicting pairing.
 1. Check the match score. Select **Adjust teams** to correct an inferred roster before saving. If the evidence is insufficient, leave the match unresolved.
 
 o!TR records roster limits in the tournament audit log and team assignments in the match audit log. Score colors and verification decisions stay the same. The worker checks pending matches and updates statistics for verified results. **Clear rosters** returns the match to the queue.

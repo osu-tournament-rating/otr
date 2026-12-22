@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { BUILD_ID, BUILD_ID_HEADER } from '../lib/build-id';
 import { createOrpcClientForRole } from './fixtures/orpc';
 import { STORAGE_STATE } from './fixtures/auth';
@@ -294,6 +294,118 @@ test.describe('Roster review', () => {
       await expect(page).toHaveURL(new RegExp('gameId=' + gameId + '$'));
       await expect(d).toHaveCount(0);
       await expect(page.locator('#game-' + gameId)).toBeInViewport();
+    });
+    test.describe('conflicting opponents', () => {
+      const matchId = 83;
+      const open = async (page: Page, pairs: number[][]) => {
+        await page.route('**/rpc/admin/listRosterIssues*', (r) =>
+          r.fulfill({
+            json: {
+              json: [
+                {
+                  matchId,
+                  name: 'Conflict',
+                  tournamentId: 1,
+                  tournamentName: 'Test tournament',
+                  status: 4,
+                  reason: 'statistics',
+                },
+              ],
+            },
+          })
+        );
+        await page.route('**/rpc/matches/admin/rosterReview*', (r) =>
+          r.fulfill({
+            json: {
+              json: {
+                id: matchId,
+                revision: 'c'.repeat(64),
+                name: 'Conflict',
+                decision: null,
+                issue: 'statistics',
+                tournamentStatus: 4,
+                status: 4,
+                supported: true,
+                locked: false,
+                inference: { status: 'invalid', sides: null },
+                conflict: { related: [] },
+                games: pairs.map((ids, i) => ({
+                  id: i + 1,
+                  teamType: 0,
+                  scores: ids.map((playerId) => ({
+                    playerId,
+                    score: 765432,
+                    username: 'P' + playerId,
+                    team: 0,
+                  })),
+                })),
+              },
+            },
+          })
+        );
+        await page.goto(path);
+        await page
+          .getByRole('button', { name: 'Resolve rosters for Conflict' })
+          .click();
+        return page.getByRole('dialog', { name: 'Resolve rosters' });
+      };
+      test('shows the likely teams and every game between teammates together', async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: 320, height: 720 });
+        const d = await open(page, [
+          [1, 3],
+          [4, 3],
+          [2, 4],
+          [1, 4],
+          [2, 1],
+          [2, 3],
+          [1, 3],
+          [2, 4],
+          [1, 4],
+          [2, 3],
+        ]);
+        await expect(d).toContainText(
+          "2 of 10 games don't fit two fixed teams."
+        );
+        const conflicts = d.getByRole('table', { name: 'Conflicting games' });
+        const cells = (game: number) =>
+          conflicts
+            .getByRole('row')
+            .filter({ has: page.getByRole('link', { name: 'Game #' + game }) })
+            .getByRole('cell');
+        await expect(conflicts.getByRole('link')).toHaveText([
+          'Game #2',
+          'Game #5',
+        ]);
+        await expect(cells(2).nth(1)).toContainText('No value');
+        await expect(cells(2).nth(2)).toContainText(/P4\s*P3/);
+        await expect(cells(5).nth(1)).toContainText(/P2\s*P1/);
+        await expect(cells(5).nth(2)).toContainText('No value');
+        await d.getByText('8 other games', { exact: true }).click();
+        await expect(
+          d.getByRole('table', { name: 'Other games' }).getByRole('link')
+        ).toHaveText([1, 3, 4, 6, 7, 8, 9, 10].map((id) => 'Game #' + id));
+        await expect(d).not.toContainText('765,432');
+        const overflow = await d
+          .locator('[data-slot="dialog-body"]')
+          .evaluate((body) => body.scrollWidth - body.clientWidth);
+        expect(overflow).toBeLessThanOrEqual(0);
+      });
+      test('names no teams when any of the games could be wrong', async ({
+        page,
+      }) => {
+        const d = await open(page, [
+          [1, 2],
+          [2, 3],
+          [3, 1],
+        ]);
+        await expect(d).toContainText('At least 1 must be wrong.');
+        await expect(
+          d.getByRole('table', { name: 'Conflicting games' }).getByRole('link')
+        ).toHaveCount(3);
+        await expect(d.getByText('Likely teams')).toHaveCount(0);
+      });
     });
     test('sets a roster limit from the scoped view and shows active teammates', async ({
       page,

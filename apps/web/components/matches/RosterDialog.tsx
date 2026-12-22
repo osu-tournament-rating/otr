@@ -1,7 +1,7 @@
 'use client';
 
-import { Users, Trophy, Swords } from 'lucide-react';
-import { useState } from 'react';
+import { Swords, TriangleAlert, Trophy, Users } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import useSWR, { useSWRConfig } from 'swr';
 import { toast } from 'sonner';
@@ -12,12 +12,21 @@ import {
   normalizeRosters,
   type RosterSides,
 } from '@otr/core/osu/roster';
+import { findRosterConflicts } from '@otr/core/osu/roster-conflicts';
 import { TeamType, VerificationStatus } from '@otr/core/osu';
 import { Button } from '@/components/kit/controls/Button';
 import { DialogTemplate } from '@/components/kit/controls/DialogTemplate';
 import { ConfirmDialog } from '@/components/kit/controls/ConfirmDialog';
 import { Callout } from '@/components/kit/feedback/Callout';
 import { InfoButton } from '@/components/kit/layout/InfoButton';
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from '@/components/kit/tables/DataTable';
 import { EntityLink } from '@/components/kit/tables/EntityLink';
 import { Badge } from '@/components/kit/status/Badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -33,6 +42,7 @@ import { errorSaveToast } from '@/lib/utils/toasts';
 import { formatCount, formatCountOf, formatId } from '@/lib/kit/format/number';
 import { TEAM_TYPE_LABELS } from '@/lib/kit/format/enum-labels';
 import { orpc } from '@/lib/orpc/orpc';
+import { cn } from '@/lib/utils';
 
 const playerNames = new Intl.ListFormat('en-US');
 
@@ -148,6 +158,16 @@ function RosterEditor({
   const unsupportedMode = review.games.some(
     (g) => g.teamType !== TeamType.HeadToHead && g.teamType !== TeamType.TeamVs
   );
+  const opponentsConflict =
+    review.games.length > 0 &&
+    !groups &&
+    !review.locked &&
+    !unsupportedMode &&
+    review.supported;
+  const mismatch = useMemo(
+    () => (opponentsConflict ? findRosterConflicts(review.games) : null),
+    [opponentsConflict, review.games]
+  );
   const canAssign =
     !blocked &&
     !unsupportedMode &&
@@ -157,6 +177,17 @@ function RosterEditor({
   const canClear = !!review.decision && !review.locked;
   const solo = players.size === 2;
   const name = (id: number) => players.get(id) ?? `Player #${formatId(id)}`;
+  const otherGames = mismatch
+    ? review.games.filter((g) => !mismatch.gameIds.includes(g.id))
+    : review.games;
+  const gameLink = (id: number) => {
+    const href = `/matches/${review.id}?gameId=${id}`;
+    return (
+      <EntityLink href={href} onNavigate={follow(href)} wrap>
+        Game #{formatId(id)}
+      </EntityLink>
+    );
+  };
   async function save(next: RosterSides | null) {
     if (saving) return;
     setSaving(true);
@@ -268,28 +299,12 @@ function RosterEditor({
         ) : !review.supported ? (
           <Callout>All eligible games have team assignments.</Callout>
         ) : !groups ? (
-          <Callout tone="warning" title="Conflicting opponents">
-            {review.conflict?.gameId ? (
-              <>
-                Check{' '}
-                <EntityLink
-                  href={`/matches/${review.id}?gameId=${review.conflict.gameId}`}
-                  onNavigate={follow(
-                    `/matches/${review.id}?gameId=${review.conflict.gameId}`
-                  )}
-                  variant="inline"
-                >
-                  game #{formatId(review.conflict.gameId)}
-                </EntityLink>
-                . The other games fit two fixed teams.
-              </>
-            ) : (
-              <>
-                Check the players and scores in each game. Opponents must play
-                on different teams.
-              </>
-            )}
-          </Callout>
+          <OpponentConflicts
+            games={review.games}
+            mismatch={mismatch}
+            name={name}
+            gameLink={gameLink}
+          />
         ) : (
           <>
             {conflict ? (
@@ -369,26 +384,7 @@ function RosterEditor({
                 </Badge>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              {([0, 1] as const).map((i) => (
-                <div className="min-w-0" key={i}>
-                  {!solo && (
-                    <div className="mb-1 text-xs text-muted-foreground">
-                      Team {i + 1}
-                    </div>
-                  )}
-                  <ul className="space-y-1">
-                    {sides[i].map((id) => (
-                      <li key={id} className="min-w-0 text-sm break-words">
-                        <EntityLink href={`/players/${id}`} wrap>
-                          {name(id)}
-                        </EntityLink>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
+            <TeamColumns sides={sides} name={name} labelled={!solo} />
             {groups.length > 1 && automatic && !adjusting && (
               <div>
                 <Button
@@ -494,35 +490,26 @@ function RosterEditor({
             </div>
           </>
         )}
-        {review.games.length > 0 && (
-          <details className="group">
+        {otherGames.length > 0 && (
+          <details>
             <summary className="cursor-pointer text-sm font-medium">
               <Swords
                 className="mr-1.5 inline size-4 text-muted-foreground"
                 aria-hidden
               />
-              {formatCountOf(review.games.length, 'eligible game')}
+              {formatCountOf(
+                otherGames.length,
+                mismatch ? 'other game' : 'eligible game'
+              )}
             </summary>
-            <ul className="mt-2 divide-y">
-              {review.games.map((g) => (
-                <li
-                  key={g.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
-                >
-                  <EntityLink
-                    href={`/matches/${review.id}?gameId=${g.id}`}
-                    onNavigate={follow(`/matches/${review.id}?gameId=${g.id}`)}
-                  >
-                    Game #{formatId(g.id)}
-                  </EntityLink>
-                  <span className="text-right break-words text-muted-foreground tabular-nums">
-                    {g.scores
-                      .map((s) => `${name(s.playerId)} ${formatCount(s.score)}`)
-                      .join(' versus ')}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <GameTable
+              className="mt-2"
+              label={mismatch ? 'Other games' : 'Eligible games'}
+              games={otherGames}
+              sides={mismatch ? mismatch.sides : solo ? null : sides}
+              name={name}
+              gameLink={gameLink}
+            />
           </details>
         )}
       </DialogTemplate>
@@ -550,5 +537,212 @@ function RosterEditor({
         onConfirm={() => save(null)}
       />
     </>
+  );
+}
+
+type Games = Review['games'];
+type NameOf = (playerId: number) => string;
+
+/** The closest two teams, then every game that breaks them, side by side. */
+function OpponentConflicts({
+  games,
+  mismatch,
+  name,
+  gameLink,
+}: {
+  games: Games;
+  mismatch: ReturnType<typeof findRosterConflicts>;
+  name: NameOf;
+  gameLink: (gameId: number) => ReactNode;
+}) {
+  if (!mismatch)
+    return (
+      <Callout tone="warning" title="Conflicting opponents">
+        Check the players in each game. Opponents must play on different teams.
+      </Callout>
+    );
+  const { sides, gameIds, minimum } = mismatch;
+  const conflicts = games.filter((g) => gameIds.includes(g.id));
+  const placed = new Set(sides.flat());
+  const unplaced = [
+    ...new Set(games.flatMap((g) => g.scores.map((s) => s.playerId))),
+  ].filter((id) => !placed.has(id));
+  const conflictCount = (id: number) =>
+    conflicts.filter((g) => g.scores.some((s) => s.playerId === id)).length;
+  return (
+    <>
+      <Callout tone="warning" title="Conflicting opponents">
+        {minimum === conflicts.length
+          ? `${formatCount(minimum)} of ${formatCountOf(games.length, 'game')} ${minimum === 1 ? "doesn't" : "don't"} fit two fixed teams.`
+          : `These ${formatCountOf(conflicts.length, 'game')} can't all fit two fixed teams. At least ${formatCount(minimum)} must be wrong.`}{' '}
+        Check who played.
+      </Callout>
+      {placed.size > 0 && (
+        <section className="space-y-2">
+          <h3 className="flex items-center gap-1.5 text-sm font-medium">
+            <Users aria-hidden className="size-4 text-muted-foreground" />
+            Likely teams
+            <InfoButton label="About likely teams" side="top">
+              The two teams that fit the most games
+            </InfoButton>
+          </h3>
+          <TeamColumns
+            sides={sides}
+            name={name}
+            labelled
+            conflictCount={conflictCount}
+          />
+          {unplaced.length > 0 && (
+            <p className="text-sm break-words">
+              <span className="text-muted-foreground">Team unclear:</span>{' '}
+              {playerNames.format(unplaced.map(name))}
+            </p>
+          )}
+        </section>
+      )}
+      <section className="space-y-2">
+        <h3 className="flex items-center gap-1.5 text-sm font-medium">
+          <TriangleAlert aria-hidden className="size-4 text-warning" />
+          {formatCountOf(conflicts.length, 'conflicting game')}
+        </h3>
+        <GameTable
+          label="Conflicting games"
+          games={conflicts}
+          sides={sides}
+          name={name}
+          gameLink={gameLink}
+        />
+      </section>
+    </>
+  );
+}
+
+function TeamColumns({
+  sides,
+  name,
+  labelled,
+  conflictCount,
+}: {
+  sides: RosterSides;
+  name: NameOf;
+  labelled: boolean;
+  conflictCount?: (playerId: number) => number;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-4">
+      {([0, 1] as const).map((i) => (
+        <div className="min-w-0" key={i}>
+          {labelled && (
+            <div className="mb-1 text-xs text-muted-foreground">
+              Team {i + 1}
+            </div>
+          )}
+          <ul className="space-y-1">
+            {sides[i].map((id) => {
+              const conflicts = conflictCount?.(id) ?? 0;
+              return (
+                <li key={id} className="min-w-0 text-sm break-words">
+                  <EntityLink href={`/players/${id}`} wrap>
+                    {name(id)}
+                  </EntityLink>
+                  {conflicts > 0 && (
+                    <span className="ml-2 inline-block text-xs text-warning-foreground">
+                      {formatCountOf(conflicts, 'conflict')}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One row per game with each player under their own team, so a game between
+ * teammates shows both names in one column and none in the other. A game with
+ * a player on no known team lists its players across both columns.
+ */
+function GameTable({
+  label,
+  games,
+  sides,
+  name,
+  gameLink,
+  className,
+}: {
+  label: string;
+  games: Games;
+  /** Null when the players need no teams, as in a duel. */
+  sides: RosterSides | null;
+  name: NameOf;
+  gameLink: (gameId: number) => ReactNode;
+  className?: string;
+}) {
+  const teams = sides?.[0].length ? sides : null;
+  return (
+    <DataTable
+      fixed
+      aria-label={label}
+      containerClassName={cn('overflow-hidden rounded-lg border', className)}
+    >
+      <DataTableHeader>
+        <DataTableRow>
+          <DataTableHead className="w-24 sm:w-40">Game</DataTableHead>
+          {teams ? (
+            <>
+              <DataTableHead>Team 1</DataTableHead>
+              <DataTableHead>Team 2</DataTableHead>
+            </>
+          ) : (
+            <DataTableHead>Players</DataTableHead>
+          )}
+        </DataTableRow>
+      </DataTableHeader>
+      <DataTableBody>
+        {games.map((game) => {
+          const ids = game.scores.map((s) => s.playerId);
+          const byTeam =
+            teams && ids.every((id) => teams.flat().includes(id))
+              ? teams.map((team) => ids.filter((id) => team.includes(id)))
+              : null;
+          return (
+            <DataTableRow key={game.id}>
+              <DataTableCell className="align-top whitespace-normal">
+                {gameLink(game.id)}
+                {ids.length !== 2 && (
+                  <div className="text-xs text-muted-foreground">
+                    {formatCountOf(ids.length, 'player')}
+                  </div>
+                )}
+              </DataTableCell>
+              {byTeam ? (
+                byTeam.map((team, i) => (
+                  <DataTableCell
+                    key={i}
+                    className={cn(
+                      'align-top break-words whitespace-normal',
+                      team.length > 1 && 'bg-warning/10'
+                    )}
+                  >
+                    {team.length > 0 &&
+                      team.map((id) => <div key={id}>{name(id)}</div>)}
+                  </DataTableCell>
+                ))
+              ) : (
+                <DataTableCell
+                  colSpan={teams ? 2 : 1}
+                  className="align-top break-words whitespace-normal"
+                >
+                  {ids.map(name).join(' vs ')}
+                </DataTableCell>
+              )}
+            </DataTableRow>
+          );
+        })}
+      </DataTableBody>
+    </DataTable>
   );
 }
