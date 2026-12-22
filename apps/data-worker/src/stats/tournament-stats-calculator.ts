@@ -1,5 +1,4 @@
-import { confirmedRosters, type RosterSides } from '@otr/core/osu/roster';
-import { resolveDuel } from '@otr/core/osu/duel';
+import { seriesRosters, type RosterSides } from '@otr/core/osu/roster';
 import { Team, TeamType, VerificationStatus } from '@otr/core/osu';
 
 import { calculateOtrMatchCosts } from './match-cost-calculator';
@@ -242,28 +241,16 @@ export class TournamentStatsCalculator {
       .map((game) => ({ ...game, scores: ensureVerified(game.scores) }))
       .filter((game) => game.scores.length >= 2);
     if (!countedGames.length) return null;
-    const manual = confirmedRosters(
-      lobbySize,
-      countedGames,
-      match.rosterResolution
-    );
-    const duel = resolveDuel(lobbySize, countedGames);
-    const sides: RosterSides | null =
-      manual ?? (duel ? [[duel[0]], [duel[1]]] : null);
-    // Persistence replaces every verified match's rosters in a single
-    // transaction. Skipping an unresolved rated match would erase its stats.
+    const resolved =
+      lobbySize === 1
+        ? seriesRosters(countedGames, match.rosterResolution)
+        : null;
+    const sides = resolved && !resolved.native ? resolved.sides : null;
+    // Replacing only a subset would erase the other rated matches.
     if (
-      (lobbySize === 1 && match.rosterResolution && !manual) ||
-      (!sides &&
-        (countedGames.some((g) => g.teamType === TeamType.HeadToHead) ||
-          (lobbySize === 1 &&
-            countedGames.some(
-              (g) =>
-                g.teamType === TeamType.TeamVs &&
-                g.scores.length === 2 &&
-                (g.scores[0]!.team === g.scores[1]!.team ||
-                  g.scores.some((s) => s.team === Team.NoTeam))
-            ))))
+      lobbySize === 1
+        ? !resolved
+        : countedGames.some((g) => g.teamType === TeamType.HeadToHead)
     ) {
       return {
         success: false,

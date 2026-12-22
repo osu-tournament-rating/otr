@@ -81,6 +81,11 @@ export class TournamentStatsService {
           INSERT INTO match_roster_issues(match_id,reason)
           SELECT id,'statistics' FROM pending
           ON CONFLICT DO NOTHING`);
+        this.logger.info(
+          'Deferred tournament statistics for roster decisions',
+          { tournamentId, matchIds: result.unresolvedMatchIds }
+        );
+        return { status: 'skipped', reason: 'Waiting for roster decisions' };
       }
       this.logger.error(
         `Failed to calculate statistics for tournament ${tournament.id}: ${result.errorMessage ?? 'Unknown error'}`,
