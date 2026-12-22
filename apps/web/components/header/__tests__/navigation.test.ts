@@ -46,6 +46,7 @@ describe('getNavEntries', () => {
       'Audit logs',
     ]);
     expect(linkTitles(menu(entries, 'More'))).toEqual([
+      'Changelog',
       'Docs',
       'API reference',
     ]);

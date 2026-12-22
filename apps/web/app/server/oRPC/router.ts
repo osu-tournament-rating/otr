@@ -92,6 +92,7 @@ import {
   updateScoreAdminNote,
   updateTournamentAdminNote,
 } from './procedures/adminNotesProcedures';
+import { getChangelog } from './procedures/changelogProcedures';
 import { getPlatformStats } from './procedures/statsProcedures';
 import {
   filterRegistrants,
@@ -256,6 +257,9 @@ export const router = base.router({
   },
   stats: {
     platform: getPlatformStats,
+  },
+  changelog: {
+    list: getChangelog,
   },
   filtering: {
     filter: filterRegistrants,

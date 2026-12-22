@@ -61,16 +61,76 @@ with `!`, as in `feat(web)!: ...`. Do not use a `BREAKING CHANGE:` footer.
   must edit a test because the task changed that behavior, add its bullet. A
   red run is never that reason. Ask the user before a CI fix edits a test the
   task did not change. The `testing` skill has examples.
-- `## Changelog` becomes the release notes. Use only past-tense bullets for
-  user-facing changes, linking the pages they touch. Write `- None` when
-  nothing user-facing changed. Keep the `<!-- changelog:end -->` marker.
-  `.github/scripts/release-notes.ts` enforces the title and changelog format.
+- Write the `## Changelog` bullets as described under Changelog below.
 - Sign the description after `<!-- changelog:end -->` as specified under
   Signature in the root `AGENTS.md`.
 - Do not capture or attach screenshots, or any other screenshot evidence.
   Reviewers judge visual changes on a `preview` deployment.
 - Accuracy beats completeness. Never claim something was checked unless it
   was.
+
+## Changelog
+
+The bullets under `## Changelog` become the release notes, and the site's
+[changelog](https://otr.stagec.net/changelog) shows them to players, admins,
+and API users. They have not read the pull request. Write `- None` when none
+of them would notice the change. Keep the `<!-- changelog:end -->` marker.
+`.github/scripts/release-notes.ts` checks the format.
+
+How to write a bullet:
+
+- Keep it to one short sentence. Say what changed and stop. Leave out how it
+  works, why it was done, and anything a reader could guess from the first
+  sentence.
+- Start with a past-tense verb that says what happened, such as Added,
+  Redesigned, Improved, Changed, Removed, Restored, or Fixed. Avoid verbs that
+  hide the change, such as Preserved, Clarified, Kept, or Identified.
+- For a fix, name the problem people saw: "Fixed tooltip text contrast in the
+  light theme."
+- Use words a player knows. If a feature needs its name explained, say what it
+  is for instead of naming it.
+- Add a second sentence or sub-bullets only for something the reader must know
+  or act on: an API field or endpoint that changed, a limit, an exception, or
+  the main parts of a redesign.
+- Link the page the change is on. Put labels, endpoints, and fields in
+  backticks. End every bullet with a period, sub-bullets included.
+- Write one bullet per change, and leave out changes too small for a reader to
+  notice.
+- Put changes that break API users first, then additions and other changes,
+  then fixes, then internal changes. Name the endpoint and exactly what it no
+  longer returns or accepts. Don't add headings, because the check rejects
+  them.
+
+Too long:
+
+```markdown
+- Reworded text across the site to be shorter and clearer.
+  - Confirmation dialogs say what will happen, and error messages say what to do next.
+  - Success messages no longer end in "successfully".
+```
+
+Right:
+
+```markdown
+- Reworded text across the site to be shorter and clearer.
+```
+
+Too vague: "Preserved admin corrections." Right: "Fixed re-fetching a match
+overwriting admin edits."
+
+A redesign that needs its parts:
+
+```markdown
+- Redesigned the tournament page match list.
+  - Matches are grouped by weekend, with each group's dates in its header.
+  - Every game shows a verification pip, even on large matches.
+```
+
+The changelog page sorts bullets into tabs by their words. "API" or an
+endpoint such as `GET /leaderboard` puts a bullet on the API tab, and on the
+Website tab too when it links a page or names the site. "processor",
+"replay", or "starting rating" puts it on the Processor tab, so name the
+processor in every processor change. Every other bullet is on the Website tab.
 
 ## Labels
 

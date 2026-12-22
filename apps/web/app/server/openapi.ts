@@ -362,7 +362,7 @@ export const generatePublicOpenAPISpec = async () => {
 
 Include your API key via \`Authorization: Bearer <key>\` or \`x-api-key: <key>\` when making API calls.
 
-> **API Stability Notice:** The o!TR public API is not stable yet. Breaking changes can happen at any time without notice. The [API changelog](https://docs.otr.stagec.net/changelogs/website-changelog#breaking-api-changes) lists past breaking changes.`,
+> **API Stability Notice:** The o!TR public API is not stable yet. Breaking changes can happen at any time without notice. The [API changelog](https://otr.stagec.net/changelog?tab=api) lists past changes.`,
     },
     servers: buildServers(),
     tags: publicTags,

@@ -6,6 +6,7 @@ import {
   Filter,
   Flag,
   ListChecks,
+  ScrollText,
   ShieldCheck,
   Trophy,
   Upload,
@@ -154,6 +155,7 @@ export function getNavEntries({
     title: 'More',
     testId: 'nav-more',
     links: [
+      { title: 'Changelog', href: '/changelog', icon: ScrollText },
       { title: 'Docs', href: DOCS_URL, icon: BookOpen, external: true },
       { title: 'API reference', href: '/spec', icon: FileCode },
     ],
