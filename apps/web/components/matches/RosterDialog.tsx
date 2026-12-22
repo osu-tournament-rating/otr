@@ -116,9 +116,9 @@ function RosterEditor({
   );
   const groups = rosterComponents(review.games);
   const valid = review.decision && validRosters(review.games, review.decision);
+  // The server found one complete split without an admin.
   const automatic =
-    review.inference?.status === 'tournament' ||
-    review.inference?.status === 'match';
+    !!review.inference?.sides && review.inference.status !== 'confirmed';
   const conflict = review.inference?.status === 'conflict';
   const saved = valid
     ? review.decision
@@ -180,15 +180,18 @@ function RosterEditor({
     [opponentsConflict, review.games]
   );
   const solo = players.size === 2;
-  // The games alone identify a duel, so there is nothing for an admin to add.
-  const knownDuel =
+  // Colors or a head-to-head game already identify both opponents. A merge or
+  // a cleared decision still waits for an admin. An automatic hold does not.
+  const knownOpponents =
     solo &&
-    review.inference?.status === 'duel' &&
-    !review.issue &&
-    !review.decision;
+    !review.decision &&
+    (review.inference?.status === 'duel' ||
+      review.inference?.status === 'native') &&
+    review.issue !== 'merge' &&
+    review.issue !== 'cleared';
   const canAssign =
     !blocked &&
-    !knownDuel &&
+    !(knownOpponents && !review.issue) &&
     !unsupportedMode &&
     review.supported &&
     !review.locked &&
@@ -260,11 +263,10 @@ function RosterEditor({
   const conflictIds = new Set(mismatch?.gameIds);
   const conflictGames = review.games.filter((g) => conflictIds.has(g.id));
   const related = conflict ? (review.conflict?.related ?? []) : [];
-  const relatedNames = new Set(related.flatMap((r) => r.names));
   const flagged = new Set(
     mismatch
       ? conflictGames.flatMap((g) => g.scores.map((s) => s.playerId))
-      : [...players].filter(([, n]) => relatedNames.has(n)).map(([id]) => id)
+      : related.flatMap((r) => r.playerIds)
   );
   const shownSides = !usable
     ? null
@@ -283,7 +285,7 @@ function RosterEditor({
   );
   const alone = placements.slice(1).map((g) => g.sides.flat().map(name));
   const elsewhere = alone.length
-    ? `${alone.length === 1 ? playerNames.format(alone[0]!) : 'Some players'} played only each other here, so their teams come from other matches.`
+    ? `${alone.length === 1 ? playerNames.format(alone[0]!) : 'Some players'} played only each other here, so their teams come from team colors or other matches.`
     : null;
   const notice = describe();
 
@@ -349,7 +351,7 @@ function RosterEditor({
             body: 'A player stays on one team for the whole tournament. Check who played in each match.',
             rows: related.map((r) => ({
               key: r.matchId,
-              players: r.names,
+              players: r.playerIds.map(name),
               reason: 'Teammates here',
               link: (
                 <EntityLink
@@ -387,12 +389,14 @@ function RosterEditor({
         body: 'Check both teams, then save them again.',
       };
     if (solo) {
-      if (knownDuel)
+      if (knownOpponents)
         return {
           tone: 'info',
           icon: CircleCheck,
           title: 'These opponents are already known',
-          body: 'The games show that these players faced each other.',
+          body: review.issue
+            ? 'The games show that these players faced each other. The next statistics update takes this match out of the queue. Confirm to do it now.'
+            : 'The games show that these players faced each other.',
         };
       if (valid && !review.issue)
         return {
@@ -441,7 +445,15 @@ function RosterEditor({
       };
     if (questions.length)
       return open.length
-        ? { tone: 'warning', icon: CircleHelp, title: question }
+        ? {
+            tone: 'warning',
+            icon: CircleHelp,
+            title: question,
+            body:
+              review.inference?.status === 'limit'
+                ? 'There are too many possible teams to check automatically. Use the team sheet.'
+                : 'Use the team sheet.',
+          }
         : { tone: 'info', icon: CircleCheck, title: question };
     if (valid && !review.issue)
       return { tone: 'info', icon: CircleCheck, title: 'Teams confirmed' };
@@ -609,7 +621,8 @@ function RosterEditor({
               className="mt-0.5 size-4 shrink-0 text-warning"
             />
             <span className="min-w-0 break-words">
-              No team fits {playerNames.format(unknown.map(name))}.
+              The games don&apos;t show a team for{' '}
+              {playerNames.format(unknown.map(name))}.
             </span>
           </p>
         )}

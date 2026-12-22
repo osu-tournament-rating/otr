@@ -426,7 +426,7 @@ function conflictEvidence(
   if (!groups) return { related: [] };
   const native = seriesRosters(eligible);
   if (native?.native && groups.length > 1) groups.push(native.sides);
-  const related = new Map<number, { matchId: number; names: string[] }>();
+  const related = new Map<number, { matchId: number; playerIds: number[] }>();
   for (const m of active) {
     if (m.id === matchId) continue;
     for (const g of m.games) {
@@ -443,9 +443,7 @@ function conflictEvidence(
       ) {
         related.set(m.id, {
           matchId: m.id,
-          names: [a, b].map(
-            (player) => player.username ?? '#' + player.playerId
-          ),
+          playerIds: [a.playerId, b.playerId],
         });
         break;
       }

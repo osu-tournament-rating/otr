@@ -1144,7 +1144,7 @@ export default function FeedbackSection() {
         id="feedback-callout"
         name="Callout"
         importPath={`${KIT}/Callout`}
-        description="The one notice box. Info for context, warning for something to check before acting, danger for something that cannot be undone. Each tone has its own glyph."
+        description="The one notice box. Info for context, warning for something to check before acting, danger for something that cannot be undone, or for data that conflicts and must be fixed first. Each tone has its own glyph."
       >
         <div className="flex flex-col gap-3">
           <Callout tone="info">
