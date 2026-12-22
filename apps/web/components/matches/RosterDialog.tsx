@@ -3,7 +3,7 @@
 import { CircleCheck, CircleHelp, Lock, Merge, Swords } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import useSWR, { useSWRConfig } from 'swr';
+import useSWR from 'swr';
 import { toast } from 'sonner';
 import {
   rosterComponents,
@@ -39,10 +39,14 @@ import {
   type Orientation,
   type RosterGroup,
 } from './RosterTeams';
+import {
+  currentSides,
+  playerNames,
+  rosterPlayers,
+  useSaveRoster,
+  type RosterReview,
+} from './rosterReview';
 
-const playerNames = new Intl.ListFormat('en-US');
-
-type Review = Awaited<ReturnType<typeof orpc.matches.admin.rosterReview>>;
 type Notice = {
   tone: CalloutTone;
   icon?: KitIcon;
@@ -50,6 +54,7 @@ type Notice = {
   body?: ReactNode;
   rows?: ConflictRow[];
 };
+
 type Props = { matchId: number; onClose: () => void };
 
 export function RosterDialog({ matchId, onClose }: Props) {
@@ -101,30 +106,20 @@ function RosterEditor({
   review,
   onClose,
 }: {
-  review: Review;
+  review: RosterReview;
   onClose: () => void;
 }) {
   const router = useRouter();
-  const { mutate } = useSWRConfig();
-  const players = new Map(
-    review.games.flatMap((g) =>
-      g.scores.map(
-        (s) =>
-          [s.playerId, s.username || `Player #${formatId(s.playerId)}`] as const
-      )
-    )
-  );
+  const saveRoster = useSaveRoster();
+  const players = rosterPlayers(review);
   const groups = rosterComponents(review.games);
   const valid = review.decision && validRosters(review.games, review.decision);
   // The server found one complete split without an admin.
   const automatic =
     !!review.inference?.sides && review.inference.status !== 'confirmed';
   const conflict = review.inference?.status === 'conflict';
-  const found = valid
-    ? review.decision
-    : automatic
-      ? review.inference?.sides
-      : null;
+  const found =
+    currentSides(review) ?? (automatic ? review.inference?.sides : null);
   // Team colors list red first. Put the lowest player ID on Team 1, as the
   // groups do, or the groups after the first would land on the wrong side.
   const saved = found ? normalizeRosters(found) : null;
@@ -470,28 +465,8 @@ function RosterEditor({
     if (saving) return;
     setSaving(true);
     try {
-      await orpc.matches.admin.resolveRoster({
-        matchId: review.id,
-        revision: review.revision,
-        sides: next,
-      });
-      toast.success(
-        !next
-          ? 'Rosters cleared'
-          : review.status === VerificationStatus.Verified &&
-              review.tournamentStatus === VerificationStatus.Verified
-            ? 'Rosters saved. A statistics update is queued.'
-            : 'Rosters saved. Automated checks are queued.'
-      );
-      void mutate(
-        (key) =>
-          Array.isArray(key) &&
-          (key[0] === 'rosterIssues' || key[0] === 'tournamentRosters')
-      );
-      void mutate(['rosterReview', review.id], undefined, {
-        revalidate: false,
-      });
-      router.refresh();
+      const queued = await saveRoster(review, next);
+      toast.success(next ? `Rosters saved. ${queued}` : 'Rosters cleared');
       onClose();
     } catch (e) {
       errorSaveToast(e);

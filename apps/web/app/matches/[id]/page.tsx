@@ -97,6 +97,7 @@ export default async function Page({ params, searchParams }: PageProps) {
                 <GamesListClient
                   games={games}
                   duel={Boolean(duelParticipants(match))}
+                  lobbySize={match.tournament?.lobbySize}
                   players={players}
                   countryNames={countryNames}
                 />

@@ -30,7 +30,7 @@ Import each component from its own file under `@/components/kit/feedback/`; the 
 | The result of an action (saved, deleted, could not save)   | a toast (`toast` from `sonner`), not a callout                                                                                                                                                                    |
 | The site has been updated since the tab loaded             | `SiteUpdatedToast`, already in the root layout: a pill centred at the bottom whose Reload icon turns every few seconds (`motion-safe:animate-spin-pause`). It cannot be dismissed and stays until the tab reloads |
 
-A save reports its result with `saveToast()` and `errorSaveToast(error)` from `@/lib/utils/toasts`. Pass the error: when the server refused the save (invalid input, an expired session, a page from an older release, the maintenance window), the toast shows the server's reason. A server error or a lost connection shows the generic failure.
+A save reports its result with `saveToast()` and `errorSaveToast(error)` from `@/lib/utils/toasts`. Pass the error: when the server refused the save (invalid input, an expired session, a page from an older release, the maintenance window), the toast shows the server's reason. A server error or a lost connection shows the generic failure, or the `fallback` text you pass as the second argument ("Failed to swap teams"). `isRefusal(error)` tells the two apart, for a dialog that closes on a refusal but stays open to retry a lost connection.
 
 Sizes for empty and error states, by container:
 
