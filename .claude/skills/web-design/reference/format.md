@@ -665,7 +665,7 @@ listAuditFields(); // [{ entityType, field, label }], for a field filter
 ```
 
 - `AUDIT_FIELDS` (one entry per field, read with `getAuditFieldSpec(entityType, field)`) gives each field a glossary label and a format: mods, timestamps (with seconds, so a correction of a few seconds still shows), durations (`3:42`), rulesets, rank restrictions, lobby sizes, maximum roster sizes, verification statuses, enums, bitflags, users, counts with separators, IDs without.
-- A roster resolution shows o!TR player IDs grouped by side, for example `#12, #15 vs #31, #42`. The sides have no color.
+- The "Rosters" field groups o!TR player IDs by team. For example, `#12, #15 versus #31, #42` shows two teams without assigning colors.
 - Match exclusions use `formatExcludedPlay` in both the match editor and audit history. A release shows the game and optional player, followed by “Restore on next refetch”.
 - A test compares it with the schema, so a new audited column fails until it has an entry.
 - Unknown fields (such as the retired `processingStatus`) fall back to a humanized label and the raw value.

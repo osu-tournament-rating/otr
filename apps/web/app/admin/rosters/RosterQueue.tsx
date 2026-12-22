@@ -67,7 +67,7 @@ export default function RosterQueue() {
         />
         {error ? (
           <SectionError
-            title="Roster issues could not load"
+            title="Could not load roster issues"
             onRetry={() => void mutate()}
             retrying={isValidating}
           />

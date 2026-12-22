@@ -177,7 +177,7 @@ async function readEvidence(db: Reader, tournamentId: number) {
   if (!t) throw new ORPCError('NOT_FOUND', { message: 'Tournament not found' });
   if (t.lobbySize !== 1)
     throw new ORPCError('BAD_REQUEST', {
-      message: 'Roster inference requires a 1v1 tournament.',
+      message: 'You can review rosters only for 1v1 tournaments.',
     });
   const records = await db
     .select({
@@ -324,7 +324,7 @@ export async function saveRosterLimit(
     if (scope.revision !== input.revision)
       throw new ORPCError('CONFLICT', {
         message:
-          'Tournament data changed. Reload the roster page before saving.',
+          'The tournament changed. Reload the roster page before you save.',
       });
     const maximum = input.maximum;
     if (maximum === scope.t.maximum) return { changed: false };
@@ -337,8 +337,7 @@ export async function saveRosterLimit(
       )
     )
       throw new ORPCError('CONFLICT', {
-        message:
-          'The limit is smaller than a confirmed roster. Check the saved decisions first.',
+        message: 'A confirmed roster exceeds this limit. Check the team sheet.',
       });
     await withAdminEdit(
       tx,
@@ -436,7 +435,7 @@ async function loadReview(db: Reader, matchId: number) {
   if (!match) throw new ORPCError('NOT_FOUND', { message: 'Match not found' });
   if (match.lobbySize !== 1)
     throw new ORPCError('BAD_REQUEST', {
-      message: 'Roster resolution requires a 1v1 tournament.',
+      message: 'You can edit rosters only for 1v1 tournaments.',
     });
   const scope = await readEvidence(db, match.tournamentId);
   const active = activeSeries(
@@ -508,20 +507,24 @@ export async function saveRoster(context: Context, input: SaveRosterInput) {
     if (current.locked)
       throw new ORPCError('BAD_REQUEST', {
         message:
-          'A rejected match or tournament cannot receive a roster decision.',
+          current.tournamentStatus === VerificationStatus.Rejected
+            ? "You can't edit rosters in a rejected tournament."
+            : "You can't edit rosters for a rejected match.",
       });
     if (current.revision !== input.revision)
       throw new ORPCError('CONFLICT', {
-        message: 'The match changed. Reopen the roster preview before saving.',
+        message: 'The match changed. Reopen the roster editor before you save.',
       });
     if (!current.supported)
       throw new ORPCError('BAD_REQUEST', {
-        message: 'This match already has native team assignments.',
+        message: current.games.length
+          ? 'All eligible games have team assignments.'
+          : 'This match has no eligible games.',
       });
     if (input.sides && !validRosters(current.games, input.sides))
       throw new ORPCError('BAD_REQUEST', {
         message:
-          'Assign every active player once and keep opponents on different sides.',
+          'Assign each player to one team. Put opponents on different teams.',
       });
     const decision = input.sides ? normalizeRosters(input.sides) : null;
     const same = JSON.stringify(decision) === JSON.stringify(current.decision);
@@ -560,7 +563,7 @@ export async function saveRoster(context: Context, input: SaveRosterInput) {
       )
         throw new ORPCError('CONFLICT', {
           message:
-            'These players were opponents or have conflicting roster decisions in this tournament.',
+            'These rosters conflict with another match in this tournament. Check the team sheet.',
         });
     }
     if (!same)

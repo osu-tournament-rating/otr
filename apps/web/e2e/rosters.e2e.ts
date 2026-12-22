@@ -222,7 +222,7 @@ test.describe('Roster review', () => {
         .getByRole('button', { name: 'Resolve rosters for Merge' })
         .click();
       const d = page.getByRole('dialog', { name: 'Resolve rosters' });
-      await expect(d.getByRole('status')).toContainText('3–0');
+      await expect(d.getByRole('status')).toContainText('Team 1 wins 3 to 0');
       await page.evaluate(() => document.fonts.ready);
       const overflow = await d
         .locator('[data-slot="dialog-body"]')
@@ -236,7 +236,7 @@ test.describe('Roster review', () => {
       await adjust.click();
       await d.getByRole('combobox', { name: 'Team for P3' }).click();
       await page.getByRole('option', { name: 'Team 2' }).click();
-      await expect(d.getByRole('status')).toContainText('2–1');
+      await expect(d.getByRole('status')).toContainText('Team 1 wins 2 to 1');
       const request = page.waitForRequest(
         '**/rpc/matches/admin/resolveRoster*'
       );

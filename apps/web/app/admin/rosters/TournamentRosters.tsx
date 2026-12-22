@@ -55,7 +55,7 @@ function RosterLimit({ data }: { data: Detail }) {
       <div className="min-w-0 space-y-1.5">
         <FormFieldLabel
           htmlFor={id}
-          info="Maximum players per team under the tournament rules, including substitutes"
+          info="Count substitutes toward the team limit in the tournament rules."
         >
           Maximum roster size
         </FormFieldLabel>
@@ -100,7 +100,7 @@ export default function TournamentRosters({
   if (error)
     return (
       <SectionError
-        title="Rosters could not load"
+        title="Could not load rosters"
         onRetry={() => void mutate()}
         retrying={isValidating}
       />
@@ -121,8 +121,8 @@ export default function TournamentRosters({
         icon={Users}
         infoText={
           data.verifiedOnly
-            ? 'Based on verified matches, games and scores only'
-            : 'Based on eligible games in this tournament'
+            ? 'Only verified matches, games and scores count.'
+            : 'Only eligible games in this tournament count.'
         }
         actions={
           <Button asChild variant="outline" size="sm">

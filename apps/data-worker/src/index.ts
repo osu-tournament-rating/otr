@@ -30,14 +30,7 @@ import {
 import { OsuTrackClient } from './osu-track/client';
 import { OsuTrackPlayerWorker } from './osu-track/worker';
 import { processOsuTrackPlayerResults } from './osu-track/persistence';
-import {
-  GameAutomationChecks,
-  MatchAutomationChecks,
-  ScoreAutomationChecks,
-  TournamentAutomationCheckService,
-  TournamentAutomationCheckWorker,
-  TournamentAutomationChecks,
-} from './automation-checks';
+import { createAutomationWorker } from './automation-checks/create-worker';
 import {
   TournamentStatsCalculator,
   TournamentStatsService,
@@ -207,15 +200,6 @@ const bootstrap = async () => {
     config: dataWorkerEnv.playerAutoRefetch,
   });
 
-  const automationService = new TournamentAutomationCheckService({
-    db,
-    logger,
-    tournamentChecks: new TournamentAutomationChecks(),
-    matchChecks: new MatchAutomationChecks(),
-    gameChecks: new GameAutomationChecks(),
-    scoreChecks: new ScoreAutomationChecks(),
-  });
-
   const statsCalculator = new TournamentStatsCalculator();
   const statsService = new TournamentStatsService({
     db,
@@ -259,11 +243,11 @@ const bootstrap = async () => {
   });
   runner.register(osuTrackWorker.registration());
 
-  const automationWorker = new TournamentAutomationCheckWorker({
-    service: automationService,
+  const automationWorker = createAutomationWorker(
+    db,
     logger,
-    maintenanceWindowEnabled: dataWorkerEnv.maintenanceWindowEnabled,
-  });
+    dataWorkerEnv.maintenanceWindowEnabled
+  );
   runner.register(automationWorker.registration());
 
   const statsWorker = new TournamentStatsWorker({

@@ -71,6 +71,8 @@ type Settlement =
   | { kind: 'discarded'; error: string };
 
 export interface JobRunnerOptions {
+  /** Restrict both execution and expired-lease recovery to this queue. */
+  onlyQueue?: JobQueue;
   db: RunnerDb;
   logger?: Logger;
   /** Names this process in locked_by. */
@@ -124,6 +126,7 @@ const JOB_COLUMNS = sql`id, queue, payload, priority, attempts, max_attempts,
  */
 export class JobRunner {
   private readonly db: RunnerDb;
+  private readonly onlyQueue?: JobQueue;
   private readonly logger: Logger;
   private readonly now: () => Date;
   private readonly pollMs: number;
@@ -139,6 +142,7 @@ export class JobRunner {
 
   constructor(options: JobRunnerOptions) {
     this.db = options.db;
+    this.onlyQueue = options.onlyQueue;
     this.logger = options.logger ?? consoleLogger;
     this.now = options.now ?? (() => new Date());
     this.pollMs = options.pollMs ?? POLL_MS;
@@ -156,6 +160,8 @@ export class JobRunner {
     if (this.stopping) {
       return;
     }
+    if (this.onlyQueue !== undefined && registration.queue !== this.onlyQueue)
+      throw new Error(`Runner restricted to queue ${this.onlyQueue}`);
     if (this.loops.has(registration.queue)) {
       throw new Error(`Queue ${registration.queue} is already registered`);
     }
@@ -662,8 +668,11 @@ export class JobRunner {
 
   private async reapOnce() {
     const inFlight = this.inFlightIds();
+    const scope =
+      this.onlyQueue === undefined ? sql`` : sql`AND queue = ${this.onlyQueue}`;
     const expired = sql`status = ${JobStatus.Running}
       AND locked_until < now()
+      ${scope}
       AND NOT (id = ANY(${idArray(inFlight)}::bigint[]))`;
 
     const { rows: requeued } = await this.db.execute<{ queue: string }>(sql`
