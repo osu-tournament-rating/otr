@@ -79,40 +79,50 @@ of them would notice the change. Keep the `<!-- changelog:end -->` marker.
 
 How to write a bullet:
 
-- Start with a past-tense verb that says what kind of change it is: Added,
-  Redesigned, Updated, Improved, Changed, Removed, Disabled, Restored, or
-  Fixed. Avoid verbs that hide the change, such as Preserved, Clarified,
-  Kept, Identified, or Prevented.
-- For a fix, describe the problem as people saw it, and where: "Fixed
-  tooltip text contrast in the light theme." Don't write only the cause or
-  the new behavior.
-- When the first sentence doesn't say what happens now, add a second one that
-  does: "They now appear in a `No start time` group at the end of the list."
-- Give the exact numbers, limits, and exceptions: "Bronze II now starts at
-  200 TR instead of about 133 TR."
-- Name things as the site does, and explain a term the site doesn't show.
-  Link the page the change is on. Put labels, endpoints, and fields in
-  backticks.
-- End every bullet with a period, sub-bullets included.
-- Write one bullet per change. Put its details in sub-bullets: the places it
-  affects, the parts of a large change, and the API endpoints and fields.
+- Keep it to one short sentence. Say what changed and stop. Leave out how it
+  works, why it was done, and anything a reader could guess from the first
+  sentence.
+- Start with a past-tense verb that says what happened, such as Added,
+  Redesigned, Improved, Changed, Removed, Restored, or Fixed. Avoid verbs that
+  hide the change, such as Preserved, Clarified, Kept, or Identified.
+- For a fix, name the problem people saw: "Fixed tooltip text contrast in the
+  light theme."
+- Use words a player knows. If a feature needs its name explained, say what it
+  is for instead of naming it.
+- Add a second sentence or sub-bullets only for something the reader must know
+  or act on: an API field or endpoint that changed, a limit, an exception, or
+  the main parts of a redesign.
+- Link the page the change is on. Put labels, endpoints, and fields in
+  backticks. End every bullet with a period, sub-bullets included.
+- Write one bullet per change, and leave out changes too small for a reader to
+  notice.
 - Put changes that break API users first, then additions and other changes,
   then fixes, then internal changes. Name the endpoint and exactly what it no
   longer returns or accepts. Don't add headings, because the check rejects
   them.
 
-| Instead of                   | Write                                                                                                                                                                 |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fixed match sorting.         | Fixed matches with no start time being listed under the current date on the tournament page. They now appear in a `No start time` group at the end of the match list. |
-| Improved audit log accuracy. | Fixed audit cascade banners showing mismatched counts, such as `993 of 8 games`.                                                                                      |
-| Preserved score overrides.   | Added separate raw score and score override fields to the admin score editor. Re-fetching a match no longer wipes an admin's score override.                          |
+Too long:
 
-A large change with its details:
+```markdown
+- Reworded text across the site to be shorter and clearer.
+  - Confirmation dialogs say what will happen, and error messages say what to do next.
+  - Success messages no longer end in "successfully".
+```
+
+Right:
+
+```markdown
+- Reworded text across the site to be shorter and clearer.
+```
+
+Too vague: "Preserved admin corrections." Right: "Fixed re-fetching a match
+overwriting admin edits."
+
+A redesign that needs its parts:
 
 ```markdown
 - Redesigned the tournament page match list.
   - Matches are grouped by weekend, with each group's dates in its header.
-  - Each match row shows its scoreline, winning team first.
   - Every game shows a verification pip, even on large matches.
 ```
 
