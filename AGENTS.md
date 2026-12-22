@@ -261,7 +261,9 @@ so keep them clean.
 ## Pull requests
 
 Before you open a pull request or edit one's title or description, read and
-follow the `pull-request` skill in `.claude/skills/pull-request/SKILL.md`.
+follow the `pull-request` skill in `.claude/skills/pull-request/SKILL.md`. Its
+Changelog section sets the style of every changelog bullet, including edits to
+published releases.
 
 ## Issues
 

@@ -41,10 +41,11 @@ declined with a reason. Write "- None found" if the review found nothing.
 
 <!--
 Merging deploys to production, and these bullets become the release notes.
-Write one bullet per user-facing change in the past tense, linking the pages
-it touches. Nest details and API endpoints as sub-bullets. Write "- None" if
-nothing user-facing changed. Only bullets are allowed, and the release stops
-at the end marker below, so keep it.
+Write one bullet per user-facing change: a past-tense verb, what people saw or
+can now do, a link to the page, and a period. Nest details and API endpoints
+as sub-bullets. Write "- None" if nothing user-facing changed. Only bullets
+are allowed, and the release stops at the end marker below, so keep it. The
+pull-request skill in .claude/skills has the full style and examples.
 -->
 
 <!-- changelog:end -->

@@ -61,21 +61,66 @@ with `!`, as in `feat(web)!: ...`. Do not use a `BREAKING CHANGE:` footer.
   must edit a test because the task changed that behavior, add its bullet. A
   red run is never that reason. Ask the user before a CI fix edits a test the
   task did not change. The `testing` skill has examples.
-- `## Changelog` becomes the release notes. Use only past-tense bullets for
-  user-facing changes, linking the pages they touch. Write `- None` when
-  nothing user-facing changed. Keep the `<!-- changelog:end -->` marker.
-  `.github/scripts/release-notes.ts` enforces the title and changelog format.
-- The site's changelog page sorts those bullets into tabs by their words. "API"
-  or an endpoint such as `GET /leaderboard` puts a bullet on the API tab, and
-  on the Website tab too when it links a page or names the site.
-  "processor", "replay", or "starting rating" puts it on the Processor tab.
-  Every other bullet is on the Website tab.
+- Write the `## Changelog` bullets as described under Changelog below.
 - Sign the description after `<!-- changelog:end -->` as specified under
   Signature in the root `AGENTS.md`.
 - Do not capture or attach screenshots, or any other screenshot evidence.
   Reviewers judge visual changes on a `preview` deployment.
 - Accuracy beats completeness. Never claim something was checked unless it
   was.
+
+## Changelog
+
+The bullets under `## Changelog` become the release notes, and the site's
+[changelog](https://otr.stagec.net/changelog) shows them to players, admins,
+and API users. They have not read the pull request. Write `- None` when none
+of them would notice the change. Keep the `<!-- changelog:end -->` marker.
+`.github/scripts/release-notes.ts` checks the format.
+
+How to write a bullet:
+
+- Start with a past-tense verb that says what kind of change it is: Added,
+  Redesigned, Updated, Improved, Changed, Removed, Disabled, Restored, or
+  Fixed. Avoid verbs that hide the change, such as Preserved, Clarified,
+  Kept, Identified, or Prevented.
+- For a fix, describe the problem as people saw it, and where: "Fixed
+  tooltip text contrast in the light theme." Don't write only the cause or
+  the new behavior.
+- When the first sentence doesn't say what happens now, add a second one that
+  does: "They now appear in a `No start time` group at the end of the list."
+- Give the exact numbers, limits, and exceptions: "Bronze II now starts at
+  200 TR instead of about 133 TR."
+- Name things as the site does, and explain a term the site doesn't show.
+  Link the page the change is on. Put labels, endpoints, and fields in
+  backticks.
+- End every bullet with a period, sub-bullets included.
+- Write one bullet per change. Put its details in sub-bullets: the places it
+  affects, the parts of a large change, and the API endpoints and fields.
+- Put changes that break API users first, then additions and other changes,
+  then fixes, then internal changes. Name the endpoint and exactly what it no
+  longer returns or accepts. Don't add headings, because the check rejects
+  them.
+
+| Instead of                   | Write                                                                                                                                                                 |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fixed match sorting.         | Fixed matches with no start time being listed under the current date on the tournament page. They now appear in a `No start time` group at the end of the match list. |
+| Improved audit log accuracy. | Fixed audit cascade banners showing mismatched counts, such as `993 of 8 games`.                                                                                      |
+| Preserved score overrides.   | Added separate raw score and score override fields to the admin score editor. Re-fetching a match no longer wipes an admin's score override.                          |
+
+A large change with its details:
+
+```markdown
+- Redesigned the tournament page match list.
+  - Matches are grouped by weekend, with each group's dates in its header.
+  - Each match row shows its scoreline, winning team first.
+  - Every game shows a verification pip, even on large matches.
+```
+
+The changelog page sorts bullets into tabs by their words. "API" or an
+endpoint such as `GET /leaderboard` puts a bullet on the API tab, and on the
+Website tab too when it links a page or names the site. "processor",
+"replay", or "starting rating" puts it on the Processor tab, so name the
+processor in every processor change. Every other bullet is on the Website tab.
 
 ## Labels
 
