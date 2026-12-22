@@ -12,6 +12,7 @@ import {
   scoreRosters,
   rosterGames,
   normalizeRosters,
+  swapRosterSide,
 } from '../roster';
 
 const play = (id: number, a: number, b: number, scores = [5000, 2000]) => ({
@@ -45,6 +46,48 @@ describe('fixed match rosters', () => {
       [2, 7, 8],
       [4, 6, 9],
     ]);
+  });
+  it('swaps a player together with everyone their opponents fix in place', () => {
+    // 1 faced 2, and 3 faced 4 then 5: two groups that can pair either way.
+    const games = [play(1, 1, 2), play(2, 3, 4), play(3, 3, 5)];
+    const swap = swapRosterSide(
+      games,
+      [
+        [1, 3],
+        [2, 4, 5],
+      ],
+      4
+    );
+    expect(swap!.sides).toEqual([
+      [1, 4, 5],
+      [2, 3],
+    ]);
+    expect(swap!.moved.sort()).toEqual([3, 4, 5]);
+  });
+  it('has no swap for connected players, absent players or a split the games contradict', () => {
+    const connected = [play(1, 1, 2), play(2, 1, 3)];
+    expect(swapRosterSide(connected, [[1], [2, 3]], 2)).toBeNull();
+    const games = [play(1, 1, 2), play(2, 3, 4)];
+    expect(
+      swapRosterSide(
+        games,
+        [
+          [1, 3],
+          [2, 4],
+        ],
+        9
+      )
+    ).toBeNull();
+    expect(
+      swapRosterSide(
+        games,
+        [
+          [1, 2],
+          [3, 4],
+        ],
+        1
+      )
+    ).toBeNull();
   });
   it('rejects odd cycles, incomplete maps and repeated players', () => {
     expect(

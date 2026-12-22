@@ -109,6 +109,32 @@ export function rosterComponents(
   return groups;
 }
 
+/** Move a player to the other side of a match, along with everyone whose side
+ * follows from facing them. Null when that leaves the same split: sides are
+ * unordered, so a match whose players are all connected has only one. */
+export function swapRosterSide(
+  games: readonly OpponentGame[],
+  sides: RosterSides,
+  playerId: number
+): { sides: RosterSides; moved: number[] } | null {
+  const groups = rosterComponents(games);
+  const group = groups?.find((g) => g.flat().includes(playerId));
+  if (!groups || !group || groups.length < 2 || !validRosters(games, sides))
+    return null;
+  const moving = new Set(group.flat());
+  const swap = (from: number[], to: number[]) => [
+    ...from.filter((p) => !moving.has(p)),
+    ...to.filter((p) => moving.has(p)),
+  ];
+  return {
+    sides: normalizeRosters([
+      swap(sides[0], sides[1]),
+      swap(sides[1], sides[0]),
+    ]),
+    moved: [...moving],
+  };
+}
+
 export function validRosters(
   games: readonly OpponentGame[],
   sides: RosterSides
