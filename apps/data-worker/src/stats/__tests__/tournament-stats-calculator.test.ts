@@ -604,7 +604,7 @@ describe('TournamentStatsCalculator', () => {
     ).toBe(false);
   });
 
-  it('holds a rotating TeamVs match when a player switches colors and would be on both sides', () => {
+  it('resolves a connected rotation despite switched TeamVs colors', () => {
     const t = tournamentOf(
       match(
         10,
@@ -629,14 +629,19 @@ describe('TournamentStatsCalculator', () => {
         [1, 2, 3, 4]
       )
     );
-    expect(
-      new TournamentStatsCalculator().calculateAllStatistics({
-        ...t,
-        lobbySize: 1,
-      })
-    ).toMatchObject({ success: false, unresolvedMatchIds: [10] });
+    const result = calculate({ ...t, lobbySize: 1 });
+    const expected = [
+      { matchId: 10, team: Team.NoTeam, roster: [1, 3], score: 3 },
+      { matchId: 10, team: Team.NoTeam, roster: [2, 4], score: 1 },
+    ];
+    expect(result.matches[0]?.matchRosters).toEqual(expected);
+    expect(playerMatchStat(result, 10, 4)).toMatchObject({
+      won: false,
+      teammateIds: [2],
+      opponentIds: [1, 3],
+    });
   });
-  it('holds a rotating 1v1 with one same-color map instead of adding opponents as teammates', () => {
+  it('uses the shared opponent without awarding both same-color players a win', () => {
     const t = tournamentOf(
       match(
         10,
@@ -653,11 +658,81 @@ describe('TournamentStatsCalculator', () => {
         [1, 2, 3]
       )
     );
+    const result = calculate({ ...t, lobbySize: 1 });
+    expect(playerMatchStat(result, 10, 1)).toMatchObject({
+      won: false,
+      gamesWon: 0,
+      gamesLost: 1,
+      teammateIds: [3],
+      opponentIds: [2],
+    });
+    expect(playerMatchStat(result, 10, 2)).toMatchObject({
+      won: false,
+      gamesWon: 1,
+      gamesLost: 1,
+      teammateIds: [],
+      opponentIds: [1, 3],
+    });
+    expect(playerMatchStat(result, 10, 3)).toMatchObject({
+      won: false,
+      gamesWon: 1,
+      gamesLost: 0,
+      teammateIds: [1],
+    });
+  });
+  it('keeps the tournament teammate who sat out the other match out of that match record', () => {
+    const duel = (id: number, mid: number, p: number, q: number) => ({
+      ...game(id, mid, [
+        score(id, p, Team.NoTeam, 8000),
+        score(id, q, Team.NoTeam, 3000),
+      ]),
+      teamType: TeamType.HeadToHead,
+    });
+    const t = {
+      ...tournamentOf(
+        match(10, [duel(1, 10, 1, 4), duel(2, 10, 2, 4)], [1, 2, 4]),
+        match(20, [duel(3, 20, 2, 5), duel(4, 20, 3, 5)], [2, 3, 5]),
+        match(30, [duel(5, 30, 1, 6), duel(6, 30, 7, 6)], [1, 7, 6])
+      ),
+      lobbySize: 1,
+    };
+    t.matches[2]!.verificationStatus = VerificationStatus.Rejected;
+    const result = calculate(t);
+    expect(playerMatchStat(result, 10, 1).teammateIds).toEqual([2]);
+    expect(playerMatchStat(result, 20, 3).teammateIds).toEqual([2]);
     expect(
-      new TournamentStatsCalculator().calculateAllStatistics({
-        ...t,
-        lobbySize: 1,
-      })
+      result.playerTournamentStats.find((p) => p.playerId === 1)?.teammateIds
+    ).toEqual([2, 3]);
+    expect(
+      result.playerTournamentStats.find((p) => p.playerId === 3)?.teammateIds
+    ).toEqual([1, 2]);
+    expect(result.playerTournamentStats.some((p) => p.playerId === 7)).toBe(
+      false
+    );
+  });
+  it('uses later verified opponents to settle disconnected pairs across a tournament', () => {
+    const duel = (id: number, mid: number, p: number, q: number) => ({
+      ...game(id, mid, [
+        score(id, p, Team.NoTeam, 8000),
+        score(id, q, Team.NoTeam, 3000),
+      ]),
+      teamType: TeamType.HeadToHead,
+    });
+    const t = {
+      ...tournamentOf(
+        match(10, [duel(1, 10, 1, 2), duel(2, 10, 3, 4)], [1, 2, 3, 4]),
+        match(20, [duel(3, 20, 1, 3)], [1, 3])
+      ),
+      lobbySize: 1,
+    };
+    expect(playerMatchStat(calculate(t), 10, 1)).toMatchObject({
+      teammateIds: [4],
+      opponentIds: [2, 3],
+      won: false,
+    });
+    t.matches[1]!.verificationStatus = VerificationStatus.Rejected;
+    expect(
+      new TournamentStatsCalculator().calculateAllStatistics(t)
     ).toMatchObject({ success: false, unresolvedMatchIds: [10] });
   });
   it('scores confirmed 1v1 rosters across substitutions without editing source teams', () => {

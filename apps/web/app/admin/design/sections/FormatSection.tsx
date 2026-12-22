@@ -289,6 +289,12 @@ const AUDIT_CHANGES: Array<{
   },
   {
     entityType: AuditEntityType.Tournament,
+    field: 'maxRosterSize',
+    originalValue: null,
+    newValue: 3,
+  },
+  {
+    entityType: AuditEntityType.Tournament,
     field: 'lobbySize',
     originalValue: 3,
     newValue: 4,

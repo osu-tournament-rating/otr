@@ -93,17 +93,40 @@ function RosterEditor({
   );
   const groups = rosterComponents(review.games);
   const valid = review.decision && validRosters(review.games, review.decision);
-  const saved = valid ? review.decision : null;
+  const automatic =
+    review.inference?.status === 'tournament' ||
+    review.inference?.status === 'match';
+  const conflict = review.inference?.status === 'conflict';
+  const saved = valid
+    ? review.decision
+    : automatic
+      ? review.inference?.sides
+      : null;
   const [orientations, choose] = useState<(0 | 1 | null)[]>(
     () =>
       groups?.map(([one], i) =>
-        i === 0 ? 0 : saved ? (saved[0].includes(one[0]!) ? 0 : 1) : null
+        i === 0
+          ? 0
+          : saved
+            ? saved[0].includes(one[0]!)
+              ? 0
+              : 1
+            : (review.inference?.orientations?.[i] ?? null)
       ) ?? []
   );
+  const [adjusting, setAdjusting] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [discard, setDiscard] = useState(false);
-  const [clearing, setClearing] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const [destination, setDestination] = useState<string | null>(null);
+  const follow = (href: string) => (event: { preventDefault: () => void }) => {
+    if (dirty) {
+      event.preventDefault();
+      setDestination(href);
+      setDiscard(true);
+    } else onClose();
+  };
+  const [clearing, setClearing] = useState(false);
 
   const sides: RosterSides = [[], []];
   groups?.forEach((group, i) => {
@@ -112,7 +135,12 @@ function RosterEditor({
     sides[side].push(...group[0]);
     sides[side === 0 ? 1 : 0].push(...group[1]);
   });
-  const preview = scoreRosters(review.games, sides);
+  const tooLarge =
+    review.maximum != null &&
+    sides.some((side) => side.length > review.maximum!);
+  const blocked = conflict && groups?.length === 1;
+  const preview =
+    blocked || tooLarge ? null : scoreRosters(review.games, sides);
   const current = preview ? normalizeRosters(sides) : null;
   const changed =
     !!review.issue ||
@@ -121,7 +149,11 @@ function RosterEditor({
     (g) => g.teamType !== TeamType.HeadToHead && g.teamType !== TeamType.TeamVs
   );
   const canAssign =
-    !unsupportedMode && review.supported && !review.locked && !!groups?.length;
+    !blocked &&
+    !unsupportedMode &&
+    review.supported &&
+    !review.locked &&
+    !!groups?.length;
   const canClear = !!review.decision && !review.locked;
   const solo = players.size === 2;
   const name = (id: number) => players.get(id) ?? `Player #${formatId(id)}`;
@@ -142,7 +174,11 @@ function RosterEditor({
             ? 'o!TR saved the rosters and queued a statistics update.'
             : 'o!TR saved the rosters and queued automated checks.'
       );
-      void mutate((key) => Array.isArray(key) && key[0] === 'rosterIssues');
+      void mutate(
+        (key) =>
+          Array.isArray(key) &&
+          (key[0] === 'rosterIssues' || key[0] === 'tournamentRosters')
+      );
       void mutate(['rosterReview', review.id], undefined, {
         revalidate: false,
       });
@@ -202,7 +238,9 @@ function RosterEditor({
                   ? 'Saving…'
                   : solo
                     ? 'Confirm opponents'
-                    : 'Save rosters'}
+                    : automatic && !dirty
+                      ? 'Confirm rosters'
+                      : 'Save rosters'}
               </Button>
             )}
           </>
@@ -231,31 +269,101 @@ function RosterEditor({
           <Callout>All eligible games have team assignments.</Callout>
         ) : !groups ? (
           <Callout tone="warning" title="Conflicting opponents">
-            Check the players and scores in each game. Opponents must play on
-            different teams.
+            {review.conflict?.gameId ? (
+              <>
+                Check{' '}
+                <EntityLink
+                  href={`/matches/${review.id}?gameId=${review.conflict.gameId}`}
+                  onNavigate={follow(
+                    `/matches/${review.id}?gameId=${review.conflict.gameId}`
+                  )}
+                  variant="inline"
+                >
+                  game #{formatId(review.conflict.gameId)}
+                </EntityLink>
+                . The other games fit two fixed teams.
+              </>
+            ) : (
+              <>
+                Check the players and scores in each game. Opponents must play
+                on different teams.
+              </>
+            )}
           </Callout>
         ) : (
           <>
-            {(review.issue === 'merge' || (review.decision && !valid)) && (
-              <Callout tone="warning">
-                {review.decision &&
-                  !valid &&
-                  'The saved rosters no longer match the eligible games. '}
-                {review.issue === 'merge'
-                  ? 'Check both rosters for the merged match.'
-                  : 'Check the team sheet.'}
+            {conflict ? (
+              <Callout tone="warning" title="Conflicting rosters">
+                {review.conflict?.related.length ? (
+                  review.conflict.related.map((link) => (
+                    <div key={link.matchId}>
+                      {playerNames.format(link.names)} are teammates here. They
+                      faced each other in{' '}
+                      <EntityLink
+                        href={`/matches/${link.matchId}`}
+                        onNavigate={follow(`/matches/${link.matchId}`)}
+                        variant="inline"
+                      >
+                        match #{formatId(link.matchId)}
+                      </EntityLink>
+                      .
+                    </div>
+                  ))
+                ) : (
+                  <>
+                    Check the other matches and the{' '}
+                    <EntityLink
+                      href={`/admin/rosters?tournamentId=${review.tournamentId}`}
+                      onNavigate={follow(
+                        `/admin/rosters?tournamentId=${review.tournamentId}`
+                      )}
+                      variant="inline"
+                    >
+                      roster limit
+                    </EntityLink>
+                    . Each player must stay on one team throughout the
+                    tournament.
+                  </>
+                )}
               </Callout>
+            ) : review.inference?.status === 'limit' ? (
+              <Callout tone="warning">
+                There are too many possible rosters to check. Use the team sheet
+                to confirm both teams.
+              </Callout>
+            ) : (
+              (review.issue === 'merge' || (review.decision && !valid)) && (
+                <Callout tone="warning">
+                  {review.decision &&
+                    !valid &&
+                    'The saved rosters no longer match the eligible games. '}
+                  {review.issue === 'merge'
+                    ? 'Check both rosters for the merged match.'
+                    : 'Check the team sheet.'}
+                </Callout>
+              )
             )}
             <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
-              <Users aria-hidden className="size-4 text-muted-foreground" />
-              {solo ? 'Opponents' : 'Team assignments'}
-              <InfoButton
-                label={solo ? 'About opponents' : 'About team assignments'}
-                side="top"
-              >
-                Team colors and verification statuses stay the same.
-              </InfoButton>
-              {valid && !review.issue && (
+              <div className="flex items-center gap-1.5">
+                <Users aria-hidden className="size-4 text-muted-foreground" />
+                {solo ? 'Opponents' : 'Team assignments'}
+                <InfoButton
+                  label={solo ? 'About opponents' : 'About team assignments'}
+                  side="top"
+                >
+                  Team colors and verification statuses stay the same.
+                  {review.maximum != null &&
+                    ` Each team can have up to ${formatCountOf(review.maximum, 'player')}.`}
+                </InfoButton>
+              </div>
+              {automatic && !dirty && (
+                <Badge size="sm" variant="outline">
+                  {review.inference?.status === 'tournament'
+                    ? 'Inferred across matches'
+                    : 'Inferred from games'}
+                </Badge>
+              )}
+              {valid && !conflict && !review.issue && (
                 <Badge size="sm" variant="outline">
                   Confirmed
                 </Badge>
@@ -281,10 +389,28 @@ function RosterEditor({
                 </div>
               ))}
             </div>
-            {groups.length > 1 && (
+            {groups.length > 1 && automatic && !adjusting && (
+              <div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={saving}
+                  onClick={() => setAdjusting(true)}
+                >
+                  Adjust teams
+                </Button>
+              </div>
+            )}
+            {groups.length > 1 && (!automatic || adjusting) && (
               <div className="divide-y border-t">
                 {groups.slice(1).map(([first, second], index) => {
                   const i = index + 1;
+                  if (
+                    !adjusting &&
+                    !review.decision &&
+                    review.inference?.orientations?.[i] != null
+                  )
+                    return null;
                   const label = `Team for ${playerNames.format(first.map(name))}`;
                   const opponentsId = `roster-opponents-${review.id}-${first[0]}`;
                   return (
@@ -358,7 +484,11 @@ function RosterEditor({
                 </span>
               ) : (
                 <span className="text-muted-foreground">
-                  Choose teams to see the score.
+                  {blocked
+                    ? 'Check the conflicting matches before you confirm the result.'
+                    : tooLarge
+                      ? 'A team exceeds the roster limit.'
+                      : 'Choose teams to see the score.'}
                 </span>
               )}
             </div>
@@ -379,7 +509,10 @@ function RosterEditor({
                   key={g.id}
                   className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
                 >
-                  <EntityLink href={`/matches/${review.id}?gameId=${g.id}`}>
+                  <EntityLink
+                    href={`/matches/${review.id}?gameId=${g.id}`}
+                    onNavigate={follow(`/matches/${review.id}?gameId=${g.id}`)}
+                  >
                     Game #{formatId(g.id)}
                   </EntityLink>
                   <span className="text-right break-words text-muted-foreground tabular-nums">
@@ -395,12 +528,18 @@ function RosterEditor({
       </DialogTemplate>
       <ConfirmDialog
         open={discard}
-        onOpenChange={setDiscard}
+        onOpenChange={(open) => {
+          setDiscard(open);
+          if (!open) setDestination(null);
+        }}
         title="Discard roster changes?"
         description="You will lose your changes to this match."
         confirmLabel="Discard changes"
         cancelLabel="Keep editing"
-        onConfirm={onClose}
+        onConfirm={() => {
+          onClose();
+          if (destination) router.push(destination);
+        }}
       />
       <ConfirmDialog
         open={clearing}

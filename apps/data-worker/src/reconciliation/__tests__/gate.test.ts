@@ -249,6 +249,78 @@ describe.skipIf(!url)('native rollout gate', () => {
     await replan();
     return m!.id;
   }
+  it('validates a rated match when all scoring players changed since the rating run', async () => {
+    await apply();
+    await publish();
+    const replacements = await db
+      .insert(schema.players)
+      .values(
+        [base + 2, base + 3].map((osuId) => ({ osuId, username: 'r' + osuId }))
+      )
+      .returning();
+    await client.query(
+      'UPDATE game_scores SET player_id=CASE WHEN placement=1 THEN $1::int ELSE $2::int END WHERE game_id IN (SELECT id FROM games WHERE match_id=$3)',
+      [replacements[0]!.id, replacements[1]!.id, matchId]
+    );
+    const svc = new TournamentStatsService({
+      db: db as unknown as DatabaseClient,
+      logger,
+      calculator: new TournamentStatsCalculator(),
+    });
+    expect((await svc.processTournamentStats(tid)).status).toBe('processed');
+    await db
+      .update(schema.jobs)
+      .set({ status: 2 })
+      .where(eq(schema.jobs.correlationId, correlation(manifest.hash)));
+    expect(await checkResults(client, manifest.hash)).toMatchObject({
+      duels: 1,
+      games: 1,
+    });
+  });
+  it('permits compensation after automatic roster cleanup during the statistics job', async () => {
+    const [extra] = await db
+      .insert(schema.players)
+      .values({ osuId: base + 2, username: 'returning' })
+      .returning();
+    const [replay] = await db
+      .insert(schema.games)
+      .values({
+        matchId,
+        osuId: base + 12,
+        scoringType: 3,
+        ruleset: 0,
+        teamType: TeamType.HeadToHead,
+        mods: 0,
+        verificationStatus: verified,
+      })
+      .returning();
+    await db.execute(sql`INSERT INTO game_scores(game_id,player_id,team,raw_score,placement,accuracy,max_combo,pass,legacy_perfect,is_perfect_combo,grade,mods,ruleset,legacy_total_score,verification_status,rejection_reason)
+      SELECT ${replay!.id},CASE WHEN placement=1 THEN ${extra!.id}::int ELSE player_id END,0,raw_score,placement,accuracy,max_combo,pass,legacy_perfect,is_perfect_combo,grade,mods,ruleset,legacy_total_score,verification_status,rejection_reason
+      FROM game_scores s WHERE s.game_id IN (SELECT id FROM games WHERE match_id=${matchId})`);
+    await replan();
+    await apply();
+    const issues = () =>
+      db
+        .select()
+        .from(schema.matchRosterIssues)
+        .where(eq(schema.matchRosterIssues.matchId, matchId));
+    expect(await issues()).toMatchObject([{ reason: 'restoration' }]);
+    expect(await publish()).toMatchObject({ queued: 1 });
+    const svc = new TournamentStatsService({
+      db: db as unknown as DatabaseClient,
+      logger,
+      calculator: new TournamentStatsCalculator(),
+    });
+    expect((await svc.processTournamentStats(tid)).status).toBe('processed');
+    expect(await issues()).toEqual([]);
+    expect(await publish()).toMatchObject({ queued: 0 });
+    expect(
+      await restore(client, cache, input, manifest.hash, true)
+    ).toMatchObject({ matches: 1, stale: [] });
+    expect(
+      await validate(client, manifest, snapshot, 'reverted')
+    ).toMatchObject({ compensated: 1 });
+  });
   it('can check one batch without allowing a partially applied plan to publish', async () => {
     const stale = await anotherMatch(true);
     // An identical write changes the version without changing any field.

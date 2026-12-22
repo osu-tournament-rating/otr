@@ -379,6 +379,13 @@
       "when": 1797840560555,
       "tag": "0053_native_mode_publications",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797842967026,
+      "tag": "0054_tournament_roster_limit",
+      "breakpoints": true
     }
   ]
 }

@@ -173,6 +173,7 @@ export default async function Page({ params, searchParams }: PageProps) {
       {tab === 'matches' && (
         <div data-testid="tab-content-matches" className="flex flex-col gap-4">
           <TournamentMatchesAdminView
+            lobbySize={tournament.lobbySize}
             tournamentId={tournament.id}
             tournamentName={tournament.name}
             matches={toMatchRows(matches)}

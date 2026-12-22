@@ -72,7 +72,10 @@ export async function mergeMatchesInto(
     await db
       .insert(schema.matchRosterIssues)
       .values({ matchId: parentMatchId, reason: 'merge' })
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: schema.matchRosterIssues.matchId,
+        set: { reason: 'merge' },
+      });
 
   const movedGames = await db
     .update(schema.games)

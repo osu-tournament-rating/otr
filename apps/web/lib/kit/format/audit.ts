@@ -130,6 +130,7 @@ export const AUDIT_FIELDS: Readonly<
     rankRangeLowerBound: field(fieldLabel('rankRange'), { kind: 'rankRange' }),
     ruleset: shared.ruleset,
     lobbySize: field(fieldLabel('lobbySize'), { kind: 'lobbySize' }),
+    maxRosterSize: field('Maximum roster size', count),
     verificationStatus: shared.verificationStatus,
     rejectionReason: field(
       fieldLabel('rejectionReason'),

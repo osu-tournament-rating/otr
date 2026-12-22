@@ -67,7 +67,7 @@ async function checkBatch(db: PoolClient, ids: number[]) {
   let duels = 0,
     rotations = 0,
     games = 0;
-  for (const { mid, all, counted, expected } of series) {
+  for (const { mid, all, counted, expected, teams } of series) {
     const sides = perMatch.get(mid) ?? [];
     const stats = players.get(mid) ?? [];
     const active = new Set(counted.flat().map((s) => s.pid));
@@ -171,7 +171,8 @@ async function checkBatch(db: PoolClient, ids: number[]) {
       total.played += actual.played;
       total.wins += actual.wins;
       total.losses += actual.losses;
-      for (const id of peers) total.peers.add(id);
+      for (const id of teams.get(row.pid) ?? [])
+        if (id !== row.pid) total.peers.add(id);
     }
     perMatch.delete(mid);
     players.delete(mid);

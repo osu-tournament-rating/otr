@@ -204,7 +204,7 @@ async function publishJobs(
   const { rows } = await db.query<{ id: number; held: boolean }>(
     `SELECT t.id,
     EXISTS(SELECT FROM matches m JOIN match_roster_issues i ON i.match_id=m.id
-      WHERE m.tournament_id=t.id AND m.verification_status=$2) AS held
+      WHERE m.tournament_id=t.id AND m.verification_status=$2 AND i.reason NOT IN ('statistics','restoration')) AS held
     FROM tournaments t WHERE t.id=ANY($1::int[]) AND t.lobby_size=1 AND t.verification_status=$2
       AND EXISTS(SELECT FROM matches m JOIN rating_adjustments a ON a.match_id=m.id
         WHERE m.tournament_id=t.id AND m.verification_status=$2)
@@ -223,7 +223,7 @@ async function publishJobs(
       `WITH added AS (
       INSERT INTO match_roster_issues(match_id,reason)
       SELECT id,'statistics' FROM matches WHERE id=ANY($1::int[]) ON CONFLICT DO NOTHING RETURNING match_id
-    ) SELECT DISTINCT m.tournament_id FROM matches m JOIN added a ON m.id=a.match_id`,
+    ) SELECT DISTINCT m.tournament_id FROM matches m WHERE m.id=ANY($1::int[])`,
       [missing]
     );
     for (const r of issues.rows) held.add(r.tournament_id);

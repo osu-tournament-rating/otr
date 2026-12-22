@@ -36,6 +36,7 @@ import {
 interface TournamentMatchesAdminViewProps {
   tournamentId: number;
   tournamentName: string;
+  lobbySize: number;
   matches: MatchRow[];
   isLazer: boolean;
 }
@@ -64,13 +65,16 @@ const splitEntries = (input: string) =>
 export default function TournamentMatchesAdminView({
   tournamentId,
   tournamentName,
+  lobbySize,
   matches,
   isLazer,
 }: TournamentMatchesAdminViewProps) {
   const session = useSession();
   const router = useRouter();
   const isAdmin = hasAdminScope(session?.scopes);
-  const { data: issues } = useRosterIssues(isAdmin, [tournamentId]);
+  const { data: issues } = useRosterIssues(isAdmin && lobbySize === 1, [
+    tournamentId,
+  ]);
   const flagged = new Set(issues?.map((issue) => issue.matchId));
   // Every match is on the client already: a sort only rewrites the address.
   const { state, setState } = useListState(TOURNAMENT_MATCH_PARAMS, {
@@ -276,10 +280,12 @@ export default function TournamentMatchesAdminView({
                     : 'Select all'}
                 </span>
               </div>
-              {flagged.size > 0 && (
+              {lobbySize === 1 && (
                 <Button asChild size="sm" variant="outline">
                   <Link href={`/admin/rosters?tournamentId=${tournamentId}`}>
-                    {formatCountOf(flagged.size, 'roster issue')}
+                    {flagged.size
+                      ? formatCountOf(flagged.size, 'roster issue')
+                      : 'Rosters'}
                   </Link>
                 </Button>
               )}

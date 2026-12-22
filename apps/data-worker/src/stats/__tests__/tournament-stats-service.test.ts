@@ -477,6 +477,60 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
     return { players, ids, service };
   };
 
+  it('rejects a stale calculation when a score changes in another match', async () => {
+    const { players, ids } = await seedDuelMatches();
+    await db
+      .update(schema.matches)
+      .set({ rosterResolution: [[players[0]!.id], [players[1]!.id]] })
+      .where(inArray(schema.matches.id, ids));
+    const admin = await pool.connect();
+    const worker = await pool.connect();
+    try {
+      const pid = (await worker.query('SELECT pg_backend_pid() AS pid')).rows[0]
+        .pid;
+      const service = new TournamentStatsService({
+        db: drizzle(worker, { schema: dbSchema }) as unknown as DatabaseClient,
+        logger: noopLogger,
+        calculator: new TournamentStatsCalculator(),
+      });
+      await admin.query('BEGIN');
+      await admin.query('SELECT id FROM tournaments WHERE id=$1 FOR UPDATE', [
+        tournament.id,
+      ]);
+      const writing = service.processTournamentStats(tournament.id);
+      try {
+        const deadline = Date.now() + 3000;
+        while (
+          !(
+            await admin.query(
+              'SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting',
+              [pid]
+            )
+          ).rows[0].waiting
+        ) {
+          if (Date.now() > deadline)
+            throw new Error('Statistics did not wait for the tournament');
+        }
+        await admin.query(
+          'UPDATE game_scores SET raw_score=raw_score+100 WHERE game_id IN(SELECT id FROM games WHERE match_id=$1)',
+          [ids[1]]
+        );
+        await admin.query('COMMIT');
+        await expect(writing).rejects.toThrow('Scores changed');
+        const previous = await db
+          .select()
+          .from(schema.matchRosters)
+          .where(inArray(schema.matchRosters.matchId, ids));
+        expect(previous).toHaveLength(1);
+        expect(previous[0]!.team).toBe(Team.Red);
+      } finally {
+        await admin.query('ROLLBACK');
+      }
+    } finally {
+      worker.release();
+      admin.release();
+    }
+  });
   it('lets a roster save finish locking its match while statistics wait for the tournament', async () => {
     const { players, ids } = await seedDuelMatches();
     await db
@@ -526,6 +580,58 @@ describe.skipIf(!testDatabaseUrl)('TournamentStatsService database', () => {
     }
   });
 
+  for (const reason of ['merge', 'cleared'])
+    it(
+      'preserves previous results when an admin hold remains after ' + reason,
+      async () => {
+        const { ids, service } = await seedDuelMatches();
+        // A neutral pair is clear, but a human must release this explicit hold.
+        await db
+          .update(schema.games)
+          .set({ teamType: TeamType.HeadToHead })
+          .where(inArray(schema.games.matchId, ids));
+        await db
+          .insert(schema.matchRosterIssues)
+          .values({ matchId: ids[0]!, reason });
+        const previous = await db
+          .select()
+          .from(schema.matchRosters)
+          .where(inArray(schema.matchRosters.matchId, ids));
+        expect(previous).toHaveLength(1);
+        expect(
+          (await service.processTournamentStats(tournament.id)).status
+        ).toBe('skipped');
+        expect(
+          await db
+            .select()
+            .from(schema.matchRosters)
+            .where(inArray(schema.matchRosters.matchId, ids))
+        ).toEqual(previous);
+        await db
+          .delete(schema.matchRosterIssues)
+          .where(eq(schema.matchRosterIssues.matchId, ids[0]!));
+        expect(
+          (await service.processTournamentStats(tournament.id)).status
+        ).toBe('processed');
+      }
+    );
+  it('returns only the remaining uncertain match to admins after a partial resolution', async () => {
+    const { ids, players, service } = await seedDuelMatches();
+    await service.processTournamentStats(tournament.id);
+    await db
+      .update(schema.matches)
+      .set({ rosterResolution: [[players[0]!.id], [players[1]!.id]] })
+      .where(eq(schema.matches.id, ids[0]!));
+    expect((await service.processTournamentStats(tournament.id)).status).toBe(
+      'skipped'
+    );
+    expect(
+      await db
+        .select({ matchId: schema.matchRosterIssues.matchId })
+        .from(schema.matchRosterIssues)
+        .where(inArray(schema.matchRosterIssues.matchId, ids))
+    ).toEqual([{ matchId: ids[1] }]);
+  });
   it('queues every ambiguous rated match and keeps previous results until all are resolved', async () => {
     const { players, ids, service } = await seedDuelMatches();
     const queued = async () =>

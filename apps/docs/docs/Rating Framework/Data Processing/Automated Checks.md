@@ -52,7 +52,7 @@ Each match is evaluated against the following checks. Warning checks are applied
 
 1. **Unexpected Beatmaps**: If games beyond the first 2 (sorted by start time) have `BeatmapNotPooled` rejection, apply `UnexpectedBeatmapsFound` warning.
 1. **Name Format**: If match name does not match pattern `(Team) vs. (Team)`, apply `UnexpectedNameFormat` warning.
-1. **Roster Integrity**: If players appear on both team rosters across valid games, apply `OverlappingRosters` unless the same two opponents are identified by player ID or an admin has confirmed valid rosters.
+1. **Roster Integrity**: If players appear on both team rosters across valid games, apply `OverlappingRosters` unless the 1v1 rosters can be determined from opponents or confirmed assignments.
 
 ### Rejection Checks
 
@@ -66,10 +66,13 @@ A 1v1 match can include both `HeadToHead` and `TeamVs` games. The worker keeps t
 
 1. Score checks run first. A referee who scored zero receives `ScoreBelowMinimum` and does not count as an opponent.
 1. A head-to-head game with one eligible player or at least three receives `LobbySizeMismatch`. A size mismatch alone does not create a roster issue.
-1. Each eligible head-to-head game must have two distinct players. If players rotate, an admin can [[Data Verification#Resolving 1v1 rosters|confirm the teams]]. Each player must belong to one side and face a player on the other side. The lobby title does not determine either side.
-1. When the pair is clear, a change of team colors does not change the opponents. A head-to-head game can also establish that two players on the same color in another game were opponents.
+1. Each eligible 1v1 game must have two distinct players. Its two players are opponents. The worker checks all eligible games in the same match for teammates who faced a common opponent.
+1. The worker combines those relationships across the tournament. A player stays on one team. No two opponents can become teammates. A documented roster limit applies across all rounds.
+1. An admin's confirmed rosters and consistent native team assignments can connect otherwise separate pairs. If colors change, each game's recorded teams stay intact. Scores, slots, seeds, brackets and lobby titles do not determine the roster.
 1. The roster editor uses only `PreVerified` or `Verified` scores to identify a pair in a game held for a roster issue.
-1. If the pairing is ambiguous, the affected games and match receive “Unresolved 1v1 opponents” (`FailedTeamVsConversion`) and are `PreRejected`. Normal checks preserve existing `Verified` and `Rejected` decisions.
+1. The worker uses a split only when no other assignment fits, apart from swapping the two side labels. If assignments conflict, multiple splits remain possible or the search reaches its limit, an admin can [[Data Verification#Resolving 1v1 rosters|review the evidence]]. Unresolved pending matches receive “Unresolved 1v1 opponents” (`FailedTeamVsConversion`) and are `PreRejected`. Normal checks preserve existing `Verified` and `Rejected` decisions.
+
+For example, Alice and Bob both face Dina in the first match. In a later match, Alice and Charlie each face Eli. Alice links all three teammates, even if Bob sat out the later match. Facing the same opponent in separate matches alone would not establish a team.
 
 ### Status Assignment
 

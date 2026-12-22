@@ -127,6 +127,22 @@ describe.skipIf(!url)('match merges', () => {
       context: { db, session },
     });
 
+  it('requires a new decision for a merged parent that already had an automatic issue', async () => {
+    const [parent, child] = matchIds as [number, number];
+    await db
+      .update(schema.tournaments)
+      .set({ lobbySize: 1 })
+      .where(eq(schema.tournaments.id, tournamentId));
+    await db
+      .insert(schema.matchRosterIssues)
+      .values({ matchId: parent, reason: 'statistics' });
+    await merge(parent, [child]);
+    const issues = await db
+      .select()
+      .from(schema.matchRosterIssues)
+      .where(eq(schema.matchRosterIssues.matchId, parent));
+    expect(issues).toMatchObject([{ reason: 'merge' }]);
+  });
   it('sends a merged roster decision and an existing issue to the surviving match', async () => {
     const [parent, child, grandchild] = matchIds as [number, number, number];
     await db

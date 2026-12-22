@@ -162,7 +162,10 @@ export function confirmedRosters(
 
 /** Teams stay fixed throughout a tournament. A chain of confirmed teammates
  * must never join two sides of a recorded match. */
-export function compatibleRosters(decisions: readonly RosterSides[]) {
+export function compatibleRosters(
+  decisions: readonly RosterSides[],
+  maximum?: number | null
+) {
   const leader = new Map<number, number>();
   function root(p: number) {
     let r = p;
@@ -182,6 +185,15 @@ export function compatibleRosters(decisions: readonly RosterSides[]) {
           b = root(side[0]!);
         if (a !== b) leader.set(a, b);
       }
+    }
+  }
+  if (maximum != null) {
+    const sizes = new Map<number, number>();
+    for (const p of new Set(decisions.flat(2))) {
+      const team = root(p),
+        n = (sizes.get(team) ?? 0) + 1;
+      if (n > maximum) return false;
+      sizes.set(team, n);
     }
   }
   return decisions.every(([a, b]) => root(a[0]!) !== root(b[0]!));
