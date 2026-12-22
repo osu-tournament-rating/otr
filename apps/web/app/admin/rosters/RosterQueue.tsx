@@ -49,11 +49,7 @@ export default function RosterQueue() {
   return (
     <Panel>
       <SectionHeader
-        title={
-          tournamentId && rows.length
-            ? rows[0]!.tournamentName
-            : 'Unresolved matches'
-        }
+        title="Unresolved matches"
         actions={
           tournamentId ? (
             <Button variant="outline" size="sm" asChild>
@@ -66,7 +62,7 @@ export default function RosterQueue() {
       />
       {error ? (
         <SectionError
-          title="Roster issues could not load"
+          title="Could not load roster issues"
           onRetry={() => void mutate()}
           retrying={isValidating}
         />

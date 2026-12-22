@@ -31,7 +31,10 @@ import {
 import SectionError from '@/components/error/SectionError';
 import { errorSaveToast } from '@/lib/utils/toasts';
 import { formatCount, formatCountOf, formatId } from '@/lib/kit/format/number';
+import { TEAM_TYPE_LABELS } from '@/lib/kit/format/enum-labels';
 import { orpc } from '@/lib/orpc/orpc';
+
+const playerNames = new Intl.ListFormat('en-US');
 
 type Review = Awaited<ReturnType<typeof orpc.matches.admin.rosterReview>>;
 type Props = { matchId: number; onClose: () => void };
@@ -59,7 +62,7 @@ export function RosterDialog({ matchId, onClose }: Props) {
         {error ? (
           <SectionError
             size="compact"
-            title="Rosters could not load"
+            title="Could not load rosters"
             retrying={isValidating}
             onRetry={() => void mutate()}
           />
@@ -119,6 +122,7 @@ function RosterEditor({
   );
   const canAssign =
     !unsupportedMode && review.supported && !review.locked && !!groups?.length;
+  const canClear = !!review.decision && !review.locked;
   const solo = players.size === 2;
   const name = (id: number) => players.get(id) ?? `Player #${formatId(id)}`;
   async function save(next: RosterSides | null) {
@@ -132,11 +136,11 @@ function RosterEditor({
       });
       toast.success(
         !next
-          ? 'Roster decision cleared'
+          ? 'Rosters cleared'
           : review.status === VerificationStatus.Verified &&
               review.tournamentStatus === VerificationStatus.Verified
-            ? 'Rosters saved and statistics queued'
-            : 'Rosters saved and checks queued'
+            ? 'o!TR saved the rosters and queued a statistics update.'
+            : 'o!TR saved the rosters and queued automated checks.'
       );
       void mutate((key) => Array.isArray(key) && key[0] === 'rosterIssues');
       void mutate(['rosterReview', review.id], undefined, {
@@ -166,14 +170,14 @@ function RosterEditor({
           }
         }}
         footerStart={
-          review.decision && !review.locked ? (
+          canClear ? (
             <Button
               size="sm"
               variant="destructive"
               disabled={saving}
               onClick={() => setClearing(true)}
             >
-              Clear decision
+              Clear rosters
             </Button>
           ) : undefined
         }
@@ -184,7 +188,7 @@ function RosterEditor({
               disabled={saving}
               onClick={() => (dirty ? setDiscard(true) : onClose())}
             >
-              Cancel
+              {canAssign || canClear ? 'Cancel' : 'Close'}
             </Button>
             {canAssign && (
               <Button
@@ -205,46 +209,51 @@ function RosterEditor({
         }
       >
         {review.locked ? (
-          <Callout tone="warning">The match or tournament is rejected.</Callout>
+          <Callout tone="warning">
+            {review.tournamentStatus === VerificationStatus.Rejected
+              ? "You can't edit rosters in a rejected tournament."
+              : "You can't edit rosters for a rejected match."}
+          </Callout>
         ) : !review.games.length ? (
           <Callout tone="warning">
-            No eligible games have two active scores. Check the individual games
-            first.
+            {review.status === VerificationStatus.Verified
+              ? 'No verified game has two verified scores.'
+              : 'No eligible game has two verified or pre-verified scores.'}{' '}
+            Check the game and score statuses.
           </Callout>
         ) : unsupportedMode ? (
           <Callout tone="warning">
-            Check the game modes first. Only head-to-head and team vs games
-            support roster decisions.
+            You can save rosters only for{' '}
+            {TEAM_TYPE_LABELS[TeamType.HeadToHead]} and{' '}
+            {TEAM_TYPE_LABELS[TeamType.TeamVs]} games.
           </Callout>
         ) : !review.supported ? (
-          <Callout>
-            These games already have team assignments from osu!.
-          </Callout>
+          <Callout>All eligible games have team assignments.</Callout>
         ) : !groups ? (
           <Callout tone="warning" title="Conflicting opponents">
-            The players cannot be split into two teams. Check the scores and
-            game verification before saving.
+            Check the players and scores in each game. Opponents must play on
+            different teams.
           </Callout>
         ) : (
           <>
-            {review.issue === 'merge' && (
+            {(review.issue === 'merge' || (review.decision && !valid)) && (
               <Callout tone="warning">
-                This match includes games from a merged lobby. Confirm the
-                combined rosters.
+                {review.decision &&
+                  !valid &&
+                  'The saved rosters no longer match the eligible games. '}
+                {review.issue === 'merge'
+                  ? 'Check both rosters for the merged match.'
+                  : 'Check the team sheet.'}
               </Callout>
             )}
-            {review.decision && !valid && (
-              <Callout tone="warning">
-                The players have changed since the last decision. Confirm the
-                updated rosters.
-              </Callout>
-            )}
-            <div className="flex items-center gap-1.5 text-sm font-medium">
+            <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
               <Users aria-hidden className="size-4 text-muted-foreground" />
               {solo ? 'Opponents' : 'Team assignments'}
-              <InfoButton label="About team assignments" side="top">
-                Players in the same game must be opponents. Saving leaves osu!
-                colors and verification unchanged.
+              <InfoButton
+                label={solo ? 'About opponents' : 'About team assignments'}
+                side="top"
+              >
+                Team colors and verification statuses stay the same.
               </InfoButton>
               {valid && !review.issue && (
                 <Badge size="sm" variant="outline">
@@ -273,21 +282,25 @@ function RosterEditor({
               ))}
             </div>
             {groups.length > 1 && (
-              <div className="divide-y border-y">
+              <div className="divide-y border-t">
                 {groups.slice(1).map(([first, second], index) => {
-                  const root = first[0]!,
-                    i = index + 1;
+                  const i = index + 1;
+                  const label = `Team for ${playerNames.format(first.map(name))}`;
+                  const opponentsId = `roster-opponents-${review.id}-${first[0]}`;
                   return (
                     <div
-                      className="flex flex-wrap items-center justify-between gap-2 py-2"
-                      key={root}
+                      className="flex flex-col gap-2 pt-3 not-last:pb-3 sm:flex-row sm:items-center sm:justify-between"
+                      key={first[0]}
                     >
-                      <div className="min-w-0 flex-1 text-sm break-words">
-                        <span className="font-medium">
-                          Assign {first.map(name).join(', ')}
-                        </span>
-                        <div className="text-xs text-muted-foreground">
-                          Against {second.map(name).join(', ')}
+                      <div className="min-w-0 text-sm break-words">
+                        <span className="font-medium">{label}</span>
+                        <div
+                          id={opponentsId}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {playerNames.format(second.map(name))}{' '}
+                          {second.length === 1 ? 'joins' : 'join'} the other
+                          team.
                         </div>
                       </div>
                       <Select
@@ -303,10 +316,11 @@ function RosterEditor({
                         }}
                       >
                         <SelectTrigger
-                          aria-label={`Team for ${name(root)}`}
-                          className="max-w-full"
+                          aria-label={label}
+                          aria-describedby={opponentsId}
+                          className="w-full sm:w-40 sm:shrink-0"
                         >
-                          <SelectValue placeholder="Choose team" />
+                          <SelectValue placeholder="Choose a team" />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="0">Team 1</SelectItem>
@@ -320,28 +334,31 @@ function RosterEditor({
             )}
             <div
               role="status"
-              className="flex flex-wrap items-center gap-2 border-t pt-3 text-sm"
+              className="flex items-center gap-2 border-t pt-3 text-sm"
             >
-              <Trophy className="size-4 text-muted-foreground" aria-hidden />
+              <Trophy
+                className="size-4 shrink-0 text-muted-foreground"
+                aria-hidden
+              />
               {preview ? (
-                <>
-                  <span className="font-semibold tabular-nums">
-                    {formatCount(preview.first)}–{formatCount(preview.second)}
-                  </span>
-                  <span className="break-words">
-                    {preview.first === preview.second
-                      ? 'Draw'
-                      : `${teamLabel(preview.first > preview.second ? 0 : 1)} wins`}
+                <span className="min-w-0 break-words">
+                  {preview.first === preview.second
+                    ? 'Draw,'
+                    : `${teamLabel(preview.first > preview.second ? 0 : 1)} wins`}{' '}
+                  <span className="font-semibold whitespace-nowrap tabular-nums">
+                    {formatCount(Math.max(preview.first, preview.second))} to{' '}
+                    {formatCount(Math.min(preview.first, preview.second))}
                   </span>
                   {preview.ties > 0 && (
                     <span className="text-muted-foreground">
+                      {' '}
                       · {formatCountOf(preview.ties, 'tied game')}
                     </span>
                   )}
-                </>
+                </span>
               ) : (
                 <span className="text-muted-foreground">
-                  Assign the remaining players to preview the result.
+                  Choose teams to see the score.
                 </span>
               )}
             </div>
@@ -368,7 +385,7 @@ function RosterEditor({
                   <span className="text-right break-words text-muted-foreground tabular-nums">
                     {g.scores
                       .map((s) => `${name(s.playerId)} ${formatCount(s.score)}`)
-                      .join(' vs ')}
+                      .join(' versus ')}
                   </span>
                 </li>
               ))}
@@ -379,8 +396,8 @@ function RosterEditor({
       <ConfirmDialog
         open={discard}
         onOpenChange={setDiscard}
-        title="Discard your changes?"
-        description="Your roster changes have not been saved."
+        title="Discard roster changes?"
+        description="You will lose your changes to this match."
         confirmLabel="Discard changes"
         cancelLabel="Keep editing"
         onConfirm={onClose}
@@ -388,9 +405,9 @@ function RosterEditor({
       <ConfirmDialog
         open={clearing}
         onOpenChange={setClearing}
-        title="Clear roster decision?"
-        description="The match will return to the roster queue. Its verification will stay unchanged."
-        confirmLabel="Clear decision"
+        title="Clear the saved rosters?"
+        description="The match returns to Roster issues. Its verification status stays the same."
+        confirmLabel="Clear rosters"
         onConfirm={() => save(null)}
       />
     </>

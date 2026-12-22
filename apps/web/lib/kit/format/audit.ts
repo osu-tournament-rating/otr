@@ -143,7 +143,7 @@ export const AUDIT_FIELDS: Readonly<
     created: shared.created,
   },
   [AuditEntityType.Match]: {
-    rosterResolution: field('Roster resolution', { kind: 'rosterResolution' }),
+    rosterResolution: field('Rosters', { kind: 'rosterResolution' }),
     excludedPlays: field('Excluded plays', { kind: 'excludedPlays' }),
     osuId: shared.osuId,
     name: field('Name', text),
@@ -399,7 +399,7 @@ function formatWith(
             .map((side) =>
               side.map((id: number) => `#${formatId(id)}`).join(', ')
             )
-            .join(' vs ')
+            .join(' versus ')
         : formatLoose(value);
     case 'excludedPlays':
       return Array.isArray(value)
