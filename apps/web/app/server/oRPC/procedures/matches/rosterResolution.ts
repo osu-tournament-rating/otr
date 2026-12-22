@@ -564,7 +564,7 @@ export async function saveRoster(context: Context, input: SaveRosterInput) {
       });
     if (current.revision !== input.revision)
       throw new ORPCError('CONFLICT', {
-        message: 'The match changed. Reopen the roster editor before you save.',
+        message: 'The match changed after you opened this. Open it again.',
       });
     if (!current.supported)
       throw new ORPCError('BAD_REQUEST', {

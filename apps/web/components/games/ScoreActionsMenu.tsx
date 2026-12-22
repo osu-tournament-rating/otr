@@ -4,6 +4,7 @@ import {
   AdminNoteRouteTarget,
   AuditEntityType,
   ReportEntityType,
+  type TeamType,
 } from '@otr/core/osu';
 import {
   Flag,
@@ -31,10 +32,12 @@ import { formatBadgeCount } from '@/lib/kit/status/count';
 import { orpc } from '@/lib/orpc/orpc';
 import type { GameScore } from '@/lib/orpc/schema/match';
 
+import { useSwapTeams } from './useSwapTeams';
+
 /**
  * The one actions button on a score card: report and audit history for
  * everyone, admin notes when there are any (with a dot on the button, as the
- * old notes button had), and the admin's edit and delete actions, each
+ * old notes button had), and the admin's edit, swap and delete actions, each
  * opening its own dialog.
  */
 export default function ScoreActionsMenu({
@@ -42,12 +45,17 @@ export default function ScoreActionsMenu({
   playerName,
   gameNumber,
   matchId,
+  teamType,
+  lobbySize,
 }: {
   score: GameScore;
   playerName: string;
   /** The game's place in the match, so each score's menu has its own name. */
   gameNumber: number;
   matchId: number;
+  teamType: TeamType;
+  /** Players per team in the tournament. */
+  lobbySize?: number;
 }) {
   const session = useSession();
   const isAdmin = hasAdminScope(session?.scopes ?? []);
@@ -57,6 +65,15 @@ export default function ScoreActionsMenu({
   const [deletingAll, setDeletingAll] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [viewingNotes, setViewingNotes] = useState(false);
+
+  const swapTeams = useSwapTeams({
+    score,
+    playerName,
+    gameNumber,
+    matchId,
+    teamType,
+    lobbySize,
+  });
 
   const noteCount = score.adminNotes.length;
   const scoreName = `${playerName}'s score`;
@@ -86,6 +103,7 @@ export default function ScoreActionsMenu({
             group: 'admin',
             onSelect: () => setEditing(true),
           },
+          isAdmin && swapTeams.action,
           (isAdmin || noteCount > 0) && {
             label: 'Admin notes',
             icon: NotebookPen,
@@ -133,6 +151,7 @@ export default function ScoreActionsMenu({
 
       {isAdmin ? (
         <>
+          {swapTeams.dialog}
           <ScoreEditDialog
             score={score}
             open={editing}

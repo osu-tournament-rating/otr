@@ -1,6 +1,6 @@
 'use client';
 
-import { Ruleset, Team, type Mods } from '@otr/core/osu';
+import { Ruleset, Team, type Mods, type TeamType } from '@otr/core/osu';
 import type { LazerMod } from '@otr/core/osu/lazer-mods';
 import Image from 'next/image';
 
@@ -79,6 +79,8 @@ export default function ScoreCard({
   player,
   countryName,
   matchId,
+  teamType,
+  lobbySize,
   gameNumber,
   highlighted = false,
 }: {
@@ -93,6 +95,9 @@ export default function ScoreCard({
   /** The player's country name, from the server, so hydration never differs. */
   countryName?: string;
   matchId: number;
+  teamType: TeamType;
+  /** Players per team in the tournament. */
+  lobbySize?: number;
   /** The game's place in the match, which names the status and menu. */
   gameNumber: number;
   highlighted?: boolean;
@@ -129,6 +134,8 @@ export default function ScoreCard({
       playerName={playerName}
       gameNumber={gameNumber}
       matchId={matchId}
+      teamType={teamType}
+      lobbySize={lobbySize}
     />
   );
   // Every score in the game takes the longest one's width, so the numbers

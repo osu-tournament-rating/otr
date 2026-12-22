@@ -1,10 +1,11 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { VerificationStatus } from '@otr/core/osu';
+import { Team, TeamType, VerificationStatus } from '@otr/core/osu';
 import { STORAGE_STATE } from './fixtures/auth';
 import { waitForHydration } from './fixtures/hydration';
 import { createOrpcClientForRole } from './fixtures/orpc';
 import {
   TEST_MATCH_ID,
+  TEST_SWAP_MATCH_ID,
   TEST_PUBLIC_TOURNAMENT_ID,
   ROUTES,
 } from './fixtures/test-config';
@@ -647,6 +648,208 @@ test.describe('Match Detail Page', () => {
           team: later.team,
         });
         await admin.scores.admin.update({ id: other.id, team: other.team });
+      }
+    });
+
+    /** The value beside a label in the swap dialog. */
+    const detail = (dialog: Locator, label: string) =>
+      dialog
+        .getByRole('term')
+        .filter({ hasText: label })
+        .locator('xpath=following-sibling::dd[1]');
+
+    test('swapping a Team Vs score moves its card at once and stops asking when told to', async ({
+      page,
+    }) => {
+      const admin = createOrpcClientForRole('admin');
+      const match = await admin.matches.get({
+        id: TEST_SWAP_MATCH_ID,
+        keyType: 'otr',
+      });
+      // The swap tests run at the same time on one match, so each takes a
+      // game of its own from the end.
+      const score = match.games
+        .at(-2)!
+        .scores.find((candidate) => candidate.team === Team.Red)!;
+      const player = match.players.find((p) => p.id === score.playerId)!;
+      const card = page.locator(`#score-${score.id}`);
+      const menu = card.getByTestId('score-actions').filter({ visible: true });
+      const dialog = page.getByRole('alertdialog', { name: 'Swap teams?' });
+
+      await page.goto(ROUTES.match(TEST_SWAP_MATCH_ID));
+      await waitForHydration(menu);
+      try {
+        await chooseMenuItem(page, menu, 'Swap teams');
+        await expect(detail(dialog, 'Player')).toHaveText(player.username);
+        await expect(detail(dialog, 'Team')).toHaveText('Red to Blue');
+        // A choice made before cancelling must not stick.
+        await dialog.getByLabel("Don't show this again").click();
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await expect(card).toHaveAttribute('data-team', 'Red');
+
+        await chooseMenuItem(page, menu, 'Swap teams');
+        await dialog.getByLabel("Don't show this again").click();
+        await dialog.getByRole('button', { name: 'Swap teams' }).click();
+        await expect(
+          page.getByText(`Moved ${player.username} to Blue`)
+        ).toBeVisible();
+        await expect(card).toHaveAttribute('data-team', 'Blue');
+
+        await chooseMenuItem(page, menu, 'Swap teams');
+        await expect(
+          page.getByText(`Moved ${player.username} to Red`)
+        ).toBeVisible();
+        await expect(card).toHaveAttribute('data-team', 'Red');
+        await expect(dialog).toBeHidden();
+      } finally {
+        await admin.scores.admin.update({ id: score.id, team: score.team });
+      }
+    });
+
+    test('a swap refreshes the page when its queued job finishes, and closes when the score has moved', async ({
+      page,
+    }) => {
+      const admin = createOrpcClientForRole('admin');
+      const match = await admin.matches.get({
+        id: TEST_SWAP_MATCH_ID,
+        keyType: 'otr',
+      });
+      const score = match.games
+        .at(-3)!
+        .scores.find((candidate) => candidate.team === Team.Red)!;
+      const card = page.locator(`#score-${score.id}`);
+      const menu = card.getByTestId('score-actions').filter({ visible: true });
+      const dialog = page.getByRole('alertdialog', { name: 'Swap teams?' });
+      const setTeam = (team: Team) =>
+        admin.scores.admin.update({ id: score.id, team });
+
+      let inFlight = true;
+      let asked = 0;
+      await page.route('**/rpc/tournaments/progress*', (route) => {
+        asked += 1;
+        return route.fulfill({ json: { json: { inFlight } } });
+      });
+      await page.goto(ROUTES.match(TEST_SWAP_MATCH_ID));
+      await waitForHydration(menu);
+      try {
+        await chooseMenuItem(page, menu, 'Swap teams');
+        await expect(dialog).toBeVisible();
+        expect(asked).toBe(0);
+        await dialog.getByRole('button', { name: 'Swap teams' }).click();
+        await expect(card).toHaveAttribute('data-team', 'Blue');
+        await expect.poll(() => asked).toBeGreaterThan(0);
+
+        // Stands in for what the job writes: only a refresh can show it.
+        await setTeam(Team.Red);
+        inFlight = false;
+        await expect(card).toHaveAttribute('data-team', 'Red', {
+          timeout: 15000,
+        });
+
+        await chooseMenuItem(page, menu, 'Swap teams');
+        await expect(detail(dialog, 'Team')).toHaveText('Red to Blue');
+        await setTeam(Team.Blue);
+        await dialog.getByRole('button', { name: 'Swap teams' }).click();
+        await expect(
+          page.getByText("This score's team changed after the page loaded")
+        ).toBeVisible();
+        await expect(dialog).toBeHidden();
+        await expect(card).toHaveAttribute('data-team', 'Blue');
+      } finally {
+        await setTeam(score.team);
+      }
+    });
+
+    test('swapping a head to head score moves its player and their opponents in the rosters', async ({
+      page,
+    }) => {
+      const admin = createOrpcClientForRole('admin');
+      const match = await admin.matches.get({
+        id: TEST_SWAP_MATCH_ID,
+        keyType: 'otr',
+      });
+      const game = match.games.at(-1)!;
+      const score = game.scores[0]!;
+      const { username } = match.players.find((p) => p.id === score.playerId)!;
+      const revision = 'c'.repeat(64);
+      const play = (id: number, players: [number, string][]) => ({
+        id,
+        teamType: TeamType.HeadToHead,
+        scores: players.map(([playerId, name]) => ({
+          playerId,
+          username: name,
+          score: 1000,
+          team: Team.NoTeam,
+        })),
+      });
+      // Two pairs that never met, so either pairing of them is possible.
+      await page.route('**/rpc/matches/admin/rosterReview*', (route) =>
+        route.fulfill({
+          json: {
+            json: {
+              id: match.id,
+              revision,
+              decision: [
+                [1, 3],
+                [2, score.playerId],
+              ],
+              tournamentStatus: VerificationStatus.Verified,
+              status: VerificationStatus.Verified,
+              locked: false,
+              supported: true,
+              games: [
+                play(1, [
+                  [1, 'Ann'],
+                  [2, 'Ben'],
+                ]),
+                play(game.id, [
+                  [3, 'Cat'],
+                  [score.playerId, username],
+                ]),
+              ],
+            },
+          },
+        })
+      );
+      await page.route('**/rpc/matches/admin/resolveRoster*', (route) =>
+        route.fulfill({ json: { json: { changed: true } } })
+      );
+      try {
+        await admin.games.admin.update({
+          id: game.id,
+          teamType: TeamType.HeadToHead,
+        });
+        await page.goto(ROUTES.match(TEST_SWAP_MATCH_ID));
+        const menu = page
+          .locator(`#score-${score.id}`)
+          .getByTestId('score-actions')
+          .filter({ visible: true });
+        await waitForHydration(menu);
+        await chooseMenuItem(page, menu, 'Swap teams');
+        const dialog = page.getByRole('alertdialog', { name: 'Swap teams?' });
+        await expect(detail(dialog, 'New teammates')).toHaveText('Ann');
+        await expect(detail(dialog, 'New opponents')).toHaveText('Ben and Cat');
+        await expect(detail(dialog, 'Also switching')).toHaveText('Cat');
+        const request = page.waitForRequest(
+          '**/rpc/matches/admin/resolveRoster*'
+        );
+        await dialog.getByRole('button', { name: 'Swap teams' }).click();
+        expect((await request).postDataJSON().json).toEqual({
+          matchId: match.id,
+          revision,
+          sides: [
+            [1, score.playerId],
+            [2, 3],
+          ],
+        });
+        await expect(
+          page.getByText(`Swapped teams for ${username}`)
+        ).toBeVisible();
+      } finally {
+        await admin.games.admin.update({
+          id: game.id,
+          teamType: game.teamType,
+        });
       }
     });
 
