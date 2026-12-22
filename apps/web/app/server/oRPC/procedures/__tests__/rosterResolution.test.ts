@@ -146,6 +146,53 @@ describe.skipIf(!testDatabaseUrl)('roster resolution', () => {
     revision: (await review()).revision,
     sides: sides(),
   });
+  it('lists an unresolved match before a stats job records the issue', async () => {
+    await db
+      .delete(schema.matchRosterIssues)
+      .where(eq(schema.matchRosterIssues.matchId, mid));
+    // Without the game between players 0 and 2 the two pairs are disconnected.
+    const bridge = sql`game_id IN (SELECT id FROM games WHERE osu_id = ${baseId}) AND player_id = ${players[0]}`;
+    await db
+      .update(schema.gameScores)
+      .set({ verificationStatus: VerificationStatus.Rejected })
+      .where(bridge);
+
+    expect(await tournamentRosters(db, tid)).toMatchObject({
+      series: 1,
+      resolved: 0,
+    });
+    const issue = {
+      matchId: mid,
+      tournamentId: tid,
+      status: VerificationStatus.Verified,
+      name: 'RS: (Alpha) vs (Beta)',
+    };
+    expect(await rosterIssues(db, [tid])).toMatchObject([issue]);
+    expect(await rosterIssues(db, [tid, 2147483647])).toMatchObject([issue]);
+    expect(
+      await db.query.matchRosterIssues.findFirst({
+        where: eq(schema.matchRosterIssues.matchId, mid),
+      })
+    ).toBeUndefined();
+
+    await db
+      .insert(schema.matchRosterIssues)
+      .values({ matchId: mid, reason: 'merge' });
+    expect(await rosterIssues(db, [tid])).toMatchObject([
+      { ...issue, reason: 'merge' },
+    ]);
+    await db
+      .update(schema.gameScores)
+      .set({ verificationStatus: VerificationStatus.Verified })
+      .where(bridge);
+    expect(await rosterIssues(db, [tid])).toMatchObject([
+      { ...issue, reason: 'merge' },
+    ]);
+    await saveRoster(context(), await input());
+    expect(await rosterIssues(db, [tid])).toEqual([]);
+    expect((await tournamentRosters(db, tid)).resolved).toBe(1);
+  });
+
   it('counts a match as resolved only after its queued decision is released', async () => {
     expect(await tournamentRosters(db, tid)).toMatchObject({
       series: 1,

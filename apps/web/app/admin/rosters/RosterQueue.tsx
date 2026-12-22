@@ -53,6 +53,11 @@ export default function RosterQueue() {
       <Panel>
         <SectionHeader
           title="Unresolved matches"
+          infoText={
+            tournamentId
+              ? undefined
+              : 'Open a tournament to check for conflicts before its next statistics update.'
+          }
           actions={
             tournamentId ? (
               <Button variant="outline" size="sm" asChild>

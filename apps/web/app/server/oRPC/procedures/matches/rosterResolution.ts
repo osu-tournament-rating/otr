@@ -95,8 +95,8 @@ function eligiblePlays(
   return rosterGames(grouped, verifiedOnly);
 }
 
-/** A targeted queue, independent of the verification status and reviewer. */
-export async function rosterIssues(db: Reader, tournamentIds?: number[]) {
+/** The all-tournaments queue reads worker flags and explicit admin holds. */
+async function queuedRosterIssues(db: Reader, tournamentIds?: number[]) {
   if (tournamentIds?.length === 0) return [];
   const candidates = await db
     .select({
@@ -134,7 +134,7 @@ export async function rosterIssues(db: Reader, tournamentIds?: number[]) {
   for (const [id, rows] of Map.groupBy(pending, (row) => row.tournamentId)) {
     const scope = await readEvidence(db, id);
     const solution = inferTournament(
-      activeSeries(scope, false),
+      activeSeries(scope.series, false),
       scope.t.maximum
     );
     for (const row of rows)
@@ -179,27 +179,28 @@ async function readEvidence(db: Reader, tournamentId: number) {
     throw new ORPCError('BAD_REQUEST', {
       message: 'You can review rosters only for 1v1 tournaments.',
     });
+  const { series, records, rows } = await readSeries(db, [t.id]);
+  return { t, series, revision: fingerprint([t, records, rows]) };
+}
+
+// Read all selected tournaments in one batch. Keep their inference independent.
+async function readSeries(db: Reader, ids: number[]) {
+  const condition = and(
+    inArray(matches.tournamentId, ids),
+    ne(matches.verificationStatus, VerificationStatus.Rejected)
+  )!;
   const records = await db
     .select({
       id: matches.id,
+      tournamentId: matches.tournamentId,
+      name: matches.name,
       status: matches.verificationStatus,
       decision: matches.rosterResolution,
     })
     .from(matches)
-    .where(
-      and(
-        eq(matches.tournamentId, t.id),
-        ne(matches.verificationStatus, VerificationStatus.Rejected)
-      )
-    )
+    .where(condition)
     .orderBy(matches.id);
-  const rows = await activePlays(
-    db,
-    and(
-      eq(matches.tournamentId, t.id),
-      ne(matches.verificationStatus, VerificationStatus.Rejected)
-    )!
-  );
+  const rows = await activePlays(db, condition);
   const byMatch = Map.groupBy(rows, (r) => r.matchId);
   const series = records.map((m) => ({
     ...m,
@@ -208,27 +209,77 @@ async function readEvidence(db: Reader, tournamentId: number) {
       m.status === VerificationStatus.Verified
     ),
   }));
-  return { t, series, revision: fingerprint([t, records, rows]) };
+  return { series, records, rows };
 }
 
 type Scope = Awaited<ReturnType<typeof readEvidence>>;
-function activeSeries(scope: Scope, verifiedOnly: boolean) {
-  return scope.series.filter(
+function activeSeries(series: Scope['series'], verifiedOnly: boolean) {
+  return series.filter(
     (m) =>
       m.games.length &&
       (!verifiedOnly || m.status === VerificationStatus.Verified)
   );
 }
 
+// A scoped page can open before the worker has calculated statistics.
+// Include live conflicts without creating queue rows on a read. A stored
+// merge or cleared decision takes precedence even if the split is now clear.
+export async function rosterIssues(db: Reader, tournamentIds?: number[]) {
+  const issues = await queuedRosterIssues(db, tournamentIds);
+  if (!tournamentIds?.length) return issues;
+  const selected = await db
+    .select({
+      id: tournaments.id,
+      name: tournaments.name,
+      status: tournaments.verificationStatus,
+      maximum: tournaments.maxRosterSize,
+    })
+    .from(tournaments)
+    .where(
+      and(
+        inArray(tournaments.id, tournamentIds),
+        eq(tournaments.lobbySize, 1),
+        ne(tournaments.verificationStatus, VerificationStatus.Rejected)
+      )
+    )
+    .orderBy(tournaments.name, tournaments.id);
+  if (!selected.length) return issues;
+  const { series } = await readSeries(
+    db,
+    selected.map((t) => t.id)
+  );
+  const byTournament = Map.groupBy(series, (m) => m.tournamentId);
+  const listed = new Set(issues.map((i) => i.matchId));
+  for (const t of selected) {
+    const active = activeSeries(
+      byTournament.get(t.id) ?? [],
+      t.status === VerificationStatus.Verified
+    );
+    const solved = inferTournament(active, t.maximum);
+    for (const m of active) {
+      if (listed.has(m.id) || solved.matches.get(m.id)?.sides) continue;
+      issues.push({
+        matchId: m.id,
+        name: m.name,
+        tournamentId: t.id,
+        tournamentName: t.name,
+        status: m.status,
+        reason: 'inference',
+      });
+    }
+  }
+  return issues;
+}
+
 /** The roster page never lists a registered substitute who did not play. */
 export async function tournamentRosters(db: Reader, id: number) {
   const [scope, issues] = await Promise.all([
     readEvidence(db, id),
-    rosterIssues(db, [id]),
+    queuedRosterIssues(db, [id]),
   ]);
   const { t, revision } = scope;
   const verifiedOnly = t.status === VerificationStatus.Verified;
-  const active = activeSeries(scope, verifiedOnly);
+  const active = activeSeries(scope.series, verifiedOnly);
   const names = new Map(
     active.flatMap((m) =>
       m.games.flatMap((g) =>
@@ -352,7 +403,7 @@ export async function saveRosterLimit(
     );
     // Reflect a changed limit immediately, before the statistics job runs.
     if (scope.t.status === VerificationStatus.Verified) {
-      const verified = activeSeries(scope, true);
+      const verified = activeSeries(scope.series, true);
       const { matches } = inferTournament(verified, maximum);
       await syncAutomaticRosterIssues(
         tx,
@@ -439,7 +490,7 @@ async function loadReview(db: Reader, matchId: number) {
     });
   const scope = await readEvidence(db, match.tournamentId);
   const active = activeSeries(
-    scope,
+    scope.series,
     match.status === VerificationStatus.Verified
   );
   const eligible = active.find((m) => m.id === matchId)?.games ?? [];

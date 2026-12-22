@@ -30,14 +30,14 @@ When an admin selects **Accept pre-verification statuses**, `PreVerified` items 
 
 ### Resolving 1v1 rosters
 
-The [roster queue](https://otr.stagec.net/admin/rosters) lists matches with unresolved opponents. Admins can also open **Rosters** or the issue count on a tournament's Matches tab. The tournament view lists only players who appear in eligible games. A roster issue is separate from the verification status.
+The [roster queue](https://otr.stagec.net/admin/rosters) lists matches that a worker or an admin flagged. On a tournament's **Matches** tab, admins can select **Rosters** or the issue count. This view checks the current games for conflicts, even before the next statistics update. It includes only players who appeared in eligible games. Roster issues do not change verification statuses.
 
 1. Check **Maximum roster size** against the tournament rules. This includes substitutes. Leave the field blank if the limit is unknown.
 1. Select **Resolve rosters**. For two players with the same color, confirm that they were opponents. For a rotation, use the team sheet to assign the indicated player to Team 1 or Team 2. Players in the same game must be on opposite sides.
 1. If the assignments conflict, follow the link to the relevant game or match. Check for an extra game, a missing score or a player who did not compete. Changing a winner cannot fix a conflicting pairing.
-1. Check the preview before confirming the opponents or saving the rosters. If the evidence is insufficient, leave the match in the queue.
+1. Check the match score. Select **Adjust teams** to correct an inferred roster before saving. If the evidence is insufficient, leave the match unresolved.
 
-Saving records the roster limit in the tournament audit log and each team decision in its match audit log. It preserves score colors and verification decisions. The worker runs normal checks for pending matches and updates statistics for verified results. **Clear decision** returns a match to the queue.
+o!TR records roster limits in the tournament audit log and team assignments in the match audit log. Score colors and verification decisions stay the same. The worker checks pending matches and updates statistics for verified results. **Clear rosters** returns the match to the queue.
 
 ### Restricted player data
 
