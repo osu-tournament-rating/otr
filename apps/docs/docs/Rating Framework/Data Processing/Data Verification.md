@@ -33,7 +33,7 @@ When an admin selects **Accept pre-verification statuses**, `PreVerified` items 
 The [roster queue](https://otr.stagec.net/admin/rosters) lists matches that a worker or an admin flagged. On a tournament's **Matches** tab, admins can select **Rosters** or the issue count. This view checks the current games for conflicts, even before the next statistics update. It includes only players who appeared in eligible games. Roster issues do not change verification statuses.
 
 1. Check **Maximum roster size** against the tournament rules. This includes substitutes. Leave the field blank if the limit is unknown.
-1. Select **Resolve rosters**. The notice at the top says what to check. For two players with the same color, confirm that they were opponents. An amber notice means that some players still need a team. Use the team sheet to answer its question.
+1. Select **Resolve rosters**. The notice at the top says what to check. For two players with the same color, confirm that they were opponents. If they were not, open the match and reject the scores or games that do not belong. An amber notice means that some players still need a team. Use the team sheet to answer its question.
 1. A red notice means that the teams conflict. It lists each game or match where teammates played each other. Follow each link and check for an extra game, a missing score or a player who did not compete. Changing a winner cannot fix a conflicting pairing.
 1. Check the match score. Select **Adjust teams** to correct an inferred roster before saving. If the evidence is insufficient, leave the match unresolved.
 

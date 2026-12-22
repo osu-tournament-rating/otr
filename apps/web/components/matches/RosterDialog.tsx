@@ -179,14 +179,21 @@ function RosterEditor({
     () => (opponentsConflict ? findRosterConflicts(review.games) : null),
     [opponentsConflict, review.games]
   );
+  const solo = players.size === 2;
+  // The games alone identify a duel, so there is nothing for an admin to add.
+  const knownDuel =
+    solo &&
+    review.inference?.status === 'duel' &&
+    !review.issue &&
+    !review.decision;
   const canAssign =
     !blocked &&
+    !knownDuel &&
     !unsupportedMode &&
     review.supported &&
     !review.locked &&
     !!groups?.length;
   const canClear = !!review.decision && !review.locked;
-  const solo = players.size === 2;
   const name = (id: number) => players.get(id) ?? `Player #${formatId(id)}`;
   const limitHref = `/admin/rosters?tournamentId=${review.tournamentId}`;
   const limitLink = (
@@ -379,6 +386,52 @@ function RosterEditor({
         title: 'The saved teams no longer match the games',
         body: 'Check both teams, then save them again.',
       };
+    if (solo) {
+      if (knownDuel)
+        return {
+          tone: 'info',
+          icon: CircleCheck,
+          title: 'These opponents are already known',
+          body: 'The games show that these players faced each other.',
+        };
+      if (valid && !review.issue)
+        return {
+          tone: 'info',
+          icon: CircleCheck,
+          title: 'Opponents confirmed',
+        };
+      const sameColor = review.games.every(
+        (g) =>
+          g.teamType === TeamType.TeamVs &&
+          g.scores[0]?.team === g.scores[1]?.team
+      );
+      const matchHref = `/matches/${review.id}`;
+      return {
+        tone: 'warning',
+        icon: CircleHelp,
+        title: 'Did these players face each other?',
+        body: (
+          <>
+            {sameColor
+              ? 'Both had the same team color in every game.'
+              : review.issue === 'merge'
+                ? 'This match was merged, so an admin must check it.'
+                : review.issue === 'cleared'
+                  ? 'An admin cleared the saved rosters.'
+                  : "The team colors don't show it."}{' '}
+            If they weren&apos;t opponents,{' '}
+            <EntityLink
+              href={matchHref}
+              onNavigate={follow(matchHref)}
+              variant="inline"
+            >
+              open the match
+            </EntityLink>{' '}
+            and reject the scores or games that don&apos;t belong.
+          </>
+        ),
+      };
+    }
     if (review.issue === 'merge' && !dirty)
       return {
         tone: 'warning',
@@ -392,11 +445,6 @@ function RosterEditor({
         : { tone: 'info', icon: CircleCheck, title: question };
     if (valid && !review.issue)
       return { tone: 'info', icon: CircleCheck, title: 'Teams confirmed' };
-    if (solo)
-      return {
-        tone: 'info',
-        title: 'Check that these players were opponents, then confirm',
-      };
     return {
       tone: 'info',
       title: 'Check these teams, then confirm them',

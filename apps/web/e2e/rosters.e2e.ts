@@ -306,9 +306,9 @@ test.describe('Roster review', () => {
       await expect(d).toHaveCount(0);
       await expect(page.locator('#game-' + gameId)).toBeInViewport();
     });
-    test.describe('conflicting opponents', () => {
+    test.describe('issue notices', () => {
       const matchId = 83;
-      const open = async (page: Page, pairs: number[][]) => {
+      const open = async (page: Page, pairs: number[][], review = {}) => {
         await page.route('**/rpc/admin/listRosterIssues*', (r) =>
           r.fulfill({
             json: {
@@ -350,6 +350,7 @@ test.describe('Roster review', () => {
                     team: 0,
                   })),
                 })),
+                ...review,
               },
             },
           })
@@ -410,6 +411,51 @@ test.describe('Roster review', () => {
           d.getByRole('list', { name: 'Conflicts' }).getByRole('listitem')
         ).toHaveCount(3);
         await expect(d.getByRole('group', { name: /^Team/ })).toHaveCount(0);
+      });
+      test('says why two players with one team color need confirming', async ({
+        page,
+      }) => {
+        const teamVs = (id: number) => ({
+          id,
+          teamType: 2,
+          scores: [1, 2].map((playerId) => ({
+            playerId,
+            score: 1000 * playerId,
+            username: 'P' + playerId,
+            team: 1,
+          })),
+        });
+        const d = await open(page, [], {
+          games: [teamVs(1), teamVs(2)],
+          inference: { status: 'unconfirmed', sides: null },
+        });
+        await expect(d).toContainText('Did these players face each other?');
+        await expect(d).toContainText(
+          'Both had the same team color in every game.'
+        );
+        await expect(
+          d.getByRole('link', { name: 'open the match' })
+        ).toHaveAttribute('href', '/matches/' + matchId);
+        await page.route('**/rpc/matches/admin/resolveRoster*', (r) =>
+          r.fulfill({ json: { json: { changed: true } } })
+        );
+        const request = page.waitForRequest(
+          '**/rpc/matches/admin/resolveRoster*'
+        );
+        await d.getByRole('button', { name: 'Confirm opponents' }).click();
+        expect((await request).postDataJSON().json.sides).toEqual([[1], [2]]);
+      });
+      test('asks for nothing when the games already show the opponents', async ({
+        page,
+      }) => {
+        const d = await open(page, [[1, 2]], {
+          issue: null,
+          inference: { status: 'duel', sides: [[1], [2]] },
+        });
+        await expect(d).toContainText('These opponents are already known');
+        await expect(
+          d.getByRole('button', { name: 'Confirm opponents' })
+        ).toHaveCount(0);
       });
     });
     test('sets a roster limit from the scoped view and shows active teammates', async ({
