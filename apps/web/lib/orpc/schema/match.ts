@@ -1,3 +1,4 @@
+import { Team } from '@otr/core/osu';
 import { z } from 'zod';
 
 import {
@@ -395,6 +396,18 @@ export const GameScoreAdminUpdateInputSchema = z
   .partial()
   .required({ id: true });
 
+export const GameScoreAdminSwapTeamInputSchema = z.object({
+  id: PositiveIntSchema,
+  /** The team the admin saw. The swap fails if the score has since moved. */
+  from: z.union([z.literal(Team.Red), z.literal(Team.Blue)]),
+});
+
+export const GameScoreAdminSwapTeamResponseSchema = z.object({
+  team: TeamSchema,
+  /** The job that brings results in line with the new teams, if any. */
+  queued: z.enum(['stats', 'checks']).nullable(),
+});
+
 export const GameScoreAdminMutationResponseSchema = z.object({
   success: z.boolean(),
 });
@@ -520,6 +533,9 @@ export type GameAdminNoteDeleteInput = z.infer<
 >;
 export type GameScoreAdminUpdateInput = z.infer<
   typeof GameScoreAdminUpdateInputSchema
+>;
+export type GameScoreAdminSwapTeamInput = z.infer<
+  typeof GameScoreAdminSwapTeamInputSchema
 >;
 export type GameScoreAdminMutationResponse = z.infer<
   typeof GameScoreAdminMutationResponseSchema

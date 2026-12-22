@@ -7,7 +7,13 @@ import { toast } from 'sonner';
  * page from an older release, plus the maintenance window, which answers 503.
  * Other server errors carry no reason worth showing.
  */
-const isRefusal = (error: ORPCError<string, unknown>) => {
+export const isRefusal = (
+  error: unknown
+): error is ORPCError<string, unknown> => {
+  if (!(error instanceof ORPCError)) {
+    return false;
+  }
+
   if (error.status < 500) {
     return true;
   }
@@ -20,11 +26,9 @@ export function saveToast() {
   toast.success('Saved');
 }
 
-export function errorSaveToast(error?: unknown) {
-  const message =
-    error instanceof ORPCError && isRefusal(error)
-      ? error.message
-      : 'Failed to save due to an unexpected issue.';
-
-  toast.error(message);
+export function errorSaveToast(
+  error?: unknown,
+  fallback = 'Failed to save due to an unexpected issue.'
+) {
+  toast.error(isRefusal(error) ? error.message : fallback);
 }

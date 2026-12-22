@@ -49,6 +49,7 @@ import type { MatchDetail } from '@/lib/orpc/schema/match';
 import MatchEditDialog from './MatchEditDialog';
 import { getMatchDisplayName } from './matchName';
 import MergeMatchDialog from './MergeMatchDialog';
+import { useMatchJobs } from './useMatchJobs';
 
 export type MatchTab = 'games' | 'stats';
 
@@ -73,6 +74,7 @@ export default function MatchHero({
   const session = useSession();
   const isAdmin = hasAdminScope(session?.scopes ?? []);
   const router = useRouter();
+  useMatchJobs(match.id, match.tournament?.id);
   const [editing, setEditing] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [merging, setMerging] = useState(false);

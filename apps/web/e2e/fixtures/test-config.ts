@@ -4,6 +4,11 @@ export const TEST_PLAYER_ID = 440;
 export const TEST_TOURNAMENT_ID = 775;
 export const TEST_PUBLIC_TOURNAMENT_ID = 2693;
 export const TEST_MATCH_ID = 134010;
+/**
+ * A verified 1v1 Team Vs match whose scores tests move between teams. Other
+ * tests check TEST_MATCH_ID's results at the same time, so they can't share.
+ */
+export const TEST_SWAP_MATCH_ID = 134350;
 export const TEST_BEATMAP_ID = 3506;
 export const TEST_BEATMAP_OSU_ID = 665721;
 

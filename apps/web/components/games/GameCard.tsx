@@ -74,6 +74,7 @@ function getOutcome(scoresByTeam: Map<Team, GameScore[]>): Outcome | null {
 export default function GameCard({
   game,
   duel,
+  lobbySize,
   number,
   players = [],
   countryNames,
@@ -82,6 +83,8 @@ export default function GameCard({
 }: {
   game: Game;
   duel: boolean;
+  /** Players per team in the tournament. */
+  lobbySize?: number;
   /** The game's place in the match, counting from 1. */
   number: number;
   players: MatchPlayer[];
@@ -119,6 +122,8 @@ export default function GameCard({
           )}
           scoreWidth={scoreWidth}
           matchId={game.matchId}
+          teamType={game.teamType}
+          lobbySize={lobbySize}
           gameNumber={number}
           player={player}
           countryName={

@@ -3,7 +3,7 @@
 import { Users, Trophy, Swords } from 'lucide-react';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import useSWR, { useSWRConfig } from 'swr';
+import useSWR from 'swr';
 import { toast } from 'sonner';
 import {
   rosterComponents,
@@ -33,10 +33,14 @@ import { errorSaveToast } from '@/lib/utils/toasts';
 import { formatCount, formatCountOf, formatId } from '@/lib/kit/format/number';
 import { TEAM_TYPE_LABELS } from '@/lib/kit/format/enum-labels';
 import { orpc } from '@/lib/orpc/orpc';
+import {
+  currentSides,
+  playerNames,
+  rosterPlayers,
+  useSaveRoster,
+  type RosterReview,
+} from './rosterReview';
 
-const playerNames = new Intl.ListFormat('en-US');
-
-type Review = Awaited<ReturnType<typeof orpc.matches.admin.rosterReview>>;
 type Props = { matchId: number; onClose: () => void };
 
 export function RosterDialog({ matchId, onClose }: Props) {
@@ -78,30 +82,19 @@ function RosterEditor({
   review,
   onClose,
 }: {
-  review: Review;
+  review: RosterReview;
   onClose: () => void;
 }) {
   const router = useRouter();
-  const { mutate } = useSWRConfig();
-  const players = new Map(
-    review.games.flatMap((g) =>
-      g.scores.map(
-        (s) =>
-          [s.playerId, s.username || `Player #${formatId(s.playerId)}`] as const
-      )
-    )
-  );
+  const saveRoster = useSaveRoster();
+  const players = rosterPlayers(review);
   const groups = rosterComponents(review.games);
   const valid = review.decision && validRosters(review.games, review.decision);
   const automatic =
     review.inference?.status === 'tournament' ||
     review.inference?.status === 'match';
   const conflict = review.inference?.status === 'conflict';
-  const saved = valid
-    ? review.decision
-    : automatic
-      ? review.inference?.sides
-      : null;
+  const saved = currentSides(review);
   const [orientations, choose] = useState<(0 | 1 | null)[]>(
     () =>
       groups?.map(([one], i) =>
@@ -161,28 +154,8 @@ function RosterEditor({
     if (saving) return;
     setSaving(true);
     try {
-      await orpc.matches.admin.resolveRoster({
-        matchId: review.id,
-        revision: review.revision,
-        sides: next,
-      });
-      toast.success(
-        !next
-          ? 'Rosters cleared'
-          : review.status === VerificationStatus.Verified &&
-              review.tournamentStatus === VerificationStatus.Verified
-            ? 'Rosters saved. A statistics update is queued.'
-            : 'Rosters saved. Automated checks are queued.'
-      );
-      void mutate(
-        (key) =>
-          Array.isArray(key) &&
-          (key[0] === 'rosterIssues' || key[0] === 'tournamentRosters')
-      );
-      void mutate(['rosterReview', review.id], undefined, {
-        revalidate: false,
-      });
-      router.refresh();
+      const queued = await saveRoster(review, next);
+      toast.success(next ? `Rosters saved. ${queued}` : 'Rosters cleared');
       onClose();
     } catch (e) {
       errorSaveToast(e);
