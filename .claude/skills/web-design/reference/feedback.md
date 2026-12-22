@@ -337,7 +337,7 @@ Gallery anchors: `/admin/design#feedback-status-page`, `/admin/design#feedback-s
 
 ## Callout
 
-The one notice box. Info for context, warning for something to check before acting, danger for something that cannot be undone. The tone sets the fill, border, text and glyph (info circle, triangle, octagon) from the colour family's `callout-*` tokens.
+The one notice box. Info for context, warning for something to check before acting, danger for something that cannot be undone, or for data that conflicts and must be fixed first. The tone sets the fill, border, text and glyph (info circle, triangle, octagon) from the colour family's `callout-*` tokens.
 
 ```tsx
 import { Callout } from '@/components/kit/feedback/Callout';

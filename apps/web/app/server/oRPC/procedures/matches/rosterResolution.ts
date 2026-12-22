@@ -422,24 +422,11 @@ function conflictEvidence(
   eligible: Scope['series'][number]['games']
 ) {
   const groups = rosterComponents(eligible);
-  if (!groups) {
-    // One accidental extra game can make every split impossible. Surface
-    // a unique candidate for inspection, without rejecting anything.
-    const candidates =
-      eligible.length <= 64
-        ? eligible.filter(
-            (g) =>
-              rosterComponents(eligible.filter((x) => g.id !== x.id))?.length
-          )
-        : [];
-    return {
-      gameId: candidates.length === 1 ? candidates[0]!.id : null,
-      related: [],
-    };
-  }
+  // The dialog finds the conflicting games in this match itself.
+  if (!groups) return { related: [] };
   const native = seriesRosters(eligible);
   if (native?.native && groups.length > 1) groups.push(native.sides);
-  const related = new Map<number, { matchId: number; names: string[] }>();
+  const related = new Map<number, { matchId: number; playerIds: number[] }>();
   for (const m of active) {
     if (m.id === matchId) continue;
     for (const g of m.games) {
@@ -456,15 +443,13 @@ function conflictEvidence(
       ) {
         related.set(m.id, {
           matchId: m.id,
-          names: [a, b].map(
-            (player) => player.username ?? '#' + player.playerId
-          ),
+          playerIds: [a.playerId, b.playerId],
         });
         break;
       }
     }
   }
-  return { gameId: null, related: [...related.values()] };
+  return { related: [...related.values()] };
 }
 
 async function loadReview(db: Reader, matchId: number) {

@@ -14,8 +14,8 @@ const TEXT_LINKS =
 
 /**
  * The one notice box: info for context, warning for something to check
- * before acting, danger for something that cannot be undone. `banner` is the
- * full-width strip under the site header. For a short warning inside a
+ * before acting, danger for something that cannot be undone, or for data that
+ * conflicts and must be fixed first. `banner` is the full-width strip under the site header. For a short warning inside a
  * panel, use CalloutChip.
  */
 export function Callout({
