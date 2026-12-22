@@ -345,6 +345,50 @@ describe.skipIf(!testDatabaseUrl)('JobRunner', () => {
     expect(runner!.isHealthy()).toBe(true);
   });
 
+  it('rejects another registration on a runner restricted to one queue', () => {
+    runner = new JobRunner({
+      db,
+      logger: silentLogger,
+      onlyQueue: JobQueue.TournamentChecks,
+    });
+    expect(() =>
+      runner!.register({ queue: QUEUE, handler: async () => {} })
+    ).toThrow(/queue/i);
+  });
+
+  it('reclaims and fails expired leases only for the selected queue', async () => {
+    await enqueue(1);
+    await enqueue(2, { maxAttempts: 1 });
+    for (const tournamentId of [3, 4]) {
+      await enqueueJob(db, JobQueue.TournamentChecks, {
+        tournamentId,
+        maxAttempts: tournamentId === 3 ? 3 : 1,
+        payload: { tournamentId, overrideVerifiedState: false },
+      });
+    }
+    await db.execute(sql`UPDATE jobs SET status=${JobStatus.Running}, attempts=1,
+      locked_by='old', locked_until=now() - interval '1 second'`);
+    const before = (await jobRows(db)).filter(
+      (j) => j.queue === JobQueue.TournamentChecks
+    );
+    runner = new JobRunner({
+      db,
+      logger: silentLogger,
+      onlyQueue: QUEUE,
+      pollMs: 20,
+    });
+    runner.register({ queue: QUEUE, handler: async () => {} });
+    runner.start();
+    await waitFor(async () => (await statusOf(1)) === JobStatus.Succeeded);
+    await waitFor(async () => (await statusOf(2)) === JobStatus.Failed);
+    await runner.stop();
+    expect(before).toHaveLength(2);
+    expect(
+      (await jobRows(db)).filter((j) => j.queue === JobQueue.TournamentChecks)
+    ).toEqual(before);
+    expect(await dailyTotals(db, JobQueue.TournamentChecks)).toBeNull();
+  });
+
   it('takes back a lease another worker stopped renewing, and runs the job again', async () => {
     await enqueue(1);
     await db.execute(sql`

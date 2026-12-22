@@ -1,18 +1,16 @@
 name: PR preview
 
-# Publishes a labelled PR to a private tailnet URL. Runs the website only:
-# the database comes from the shared dev tier, and no data worker
-# means previews never call the osu! API.
+# The preview label runs the website on a private tailnet URL. Adding
+# preview:checks opts into a private database and a networkless worker
+# restricted to tournament checks.
 #
 # A preview runs pull-request code on the deployment host, which also hosts
 # personal services, so trust is settled in `authorize` before anything is
 # built. Forks never deploy under any path: `pull_request` withholds secrets
 # from them, and the comment override re-checks that the branch lives here.
 #
-# The `preview` label is the switch. Only a labelled pull request that changes
-# the website deploys, even with a `!deploy` comment. Removing the label or
-# closing the pull request tears the preview down, and a pull request that
-# never had the label leaves the deployment host alone.
+# Removing preview:checks stops the checks worker. Removing preview or
+# closing the pull request tears down the stack.
 
 on:
   pull_request:
@@ -37,7 +35,8 @@ jobs:
       (github.event_name == 'pull_request' &&
        github.event.action != 'closed' &&
        github.event.action != 'unlabeled' &&
-       (github.event.action != 'labeled' || github.event.label.name == 'preview')) ||
+       (github.event.action != 'labeled' || github.event.label.name == 'preview' ||
+        (github.event.label.name == 'preview:checks' && contains(github.event.pull_request.labels.*.name, 'preview')))) ||
       (github.event_name == 'issue_comment' &&
        github.event.issue.pull_request != null &&
        startsWith(github.event.comment.body, '!deploy'))
@@ -45,6 +44,7 @@ jobs:
 
     outputs:
       deploy: ${{ steps.decide.outputs.deploy }}
+      checks: ${{ steps.decide.outputs.checks }}
       pr: ${{ steps.decide.outputs.pr }}
       head_sha: ${{ steps.decide.outputs.head_sha }}
       base_ref: ${{ steps.decide.outputs.base_ref }}
@@ -112,13 +112,17 @@ jobs:
           jq -e '[.labels[].name] | index("preview")' <<<"$pull" >/dev/null ||
             skip "$asked" "the preview label is not applied"
 
-          # A preview runs only the website, so a pull request that changes
-          # nothing outside the docs, the processor, and the data worker has
-          # nothing to preview.
+          checks=$(jq -r '[.labels[].name] | index("preview:checks") != null' <<<"$pull")
+          echo "checks=$checks" >> "$GITHUB_OUTPUT"
           files=$(gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate \
             --jq '.[].filename')
-          grep -qvE '^(apps/(docs|processor|data-worker)/|$)' <<<"$files" ||
-            skip "$asked" "this pull request changes only the docs, the processor, or the data worker"
+          if [[ "$checks" == true ]]; then
+            grep -qvE '^(apps/(docs|processor)/|$)' <<<"$files" ||
+              skip "$asked" "this pull request changes only the docs or the processor"
+          else
+            grep -qvE '^(apps/(docs|processor|data-worker)/|$)' <<<"$files" ||
+              skip "$asked" "this pull request changes only the docs, the processor, or the data worker"
+          fi
 
           # `!deploy` vouches for whatever is at the head of the branch right
           # now. The SHA goes in the deployment comment so it is auditable, and
@@ -135,6 +139,10 @@ jobs:
           if trusted "$author"; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+
+          if [[ "$checks" == true ]]; then
+            skip true "a trusted maintainer must authorize tournament checks with \`!deploy\`"
           fi
 
           # Everyone else may change application code and nothing else. These
@@ -168,7 +176,7 @@ jobs:
             body=$(printf '%s\n\n```\n%s\n```\n\n%s' "$body" "$GUARDED" \
               'A maintainer can review these changes and comment `!deploy` to deploy this commit.')
           fi
-          gh pr comment "$PR_NUMBER" --body "$body"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$body"
 
   deploy:
     name: Deploy preview
@@ -194,6 +202,7 @@ jobs:
           TS_TAILNET: ${{ vars.TS_TAILNET }}
           DEV_LIVE_DB: ${{ vars.DEV_LIVE_DB || 'otr_dev' }}
           BASE_REF: ${{ needs.authorize.outputs.base_ref }}
+          CHECKS: ${{ needs.authorize.outputs.checks }}
           DEFAULT_BRANCH: ${{ needs.authorize.outputs.default_branch }}
         run: |
           set -euo pipefail
@@ -205,6 +214,11 @@ jobs:
             echo "url=https://${hostname}.${TS_TAILNET}"
             echo "project=otr-pr-${PR_NUMBER}"
           } >> "$GITHUB_OUTPUT"
+
+          if [[ "$CHECKS" == true && ! -f apps/data-worker/src/preview-checks.ts ]]; then
+            echo "No preview: update this branch to include the checks worker or remove the \`preview:checks\` label." > "$RUNNER_TEMP/preview-comment.md"
+            exit 1
+          fi
 
           journal() {
             local ref="$1" when tag
@@ -259,17 +273,20 @@ jobs:
             exit 1
           fi
 
-          if [[ "$verdict" == "isolate" ]]; then
+          database="$DEV_LIVE_DB"
+          isolate=false
+          expected_journal="$base_journal"
+          if [[ "$verdict" == "isolate" || "$CHECKS" == true ]]; then
             database="otr_pr_${PR_NUMBER}"
+            isolate=true
+          fi
+          if [[ "$verdict" == "isolate" ]]; then
             expected_journal="$head_journal"
-          else
-            database="$DEV_LIVE_DB"
-            expected_journal="$base_journal"
           fi
 
           {
             echo "database=$database"
-            echo "isolate=$([[ "$verdict" == "isolate" ]] && echo true || echo false)"
+            echo "isolate=$isolate"
             echo "behind=$([[ "$verdict" == "share-behind" ]] && echo true || echo false)"
             echo "base_journal=$(base64 -w0 <<<"$base_journal")"
             echo "expected_journal=$(base64 -w0 <<<"$expected_journal")"
@@ -354,6 +371,7 @@ jobs:
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           DEV_REMOTE_PATH: ${{ secrets.DEV_REMOTE_PATH }}
+          PREVIEW_REMOTE_PATH: ${{ secrets.PREVIEW_REMOTE_PATH }}
           BASE_JOURNAL: ${{ steps.context.outputs.base_journal }}
           EXPECTED_JOURNAL: ${{ steps.context.outputs.expected_journal }}
           ISOLATE: ${{ steps.context.outputs.isolate }}
@@ -370,10 +388,20 @@ jobs:
           status=0
           output=$(ssh -o StrictHostKeyChecking=no "$SSH_USER@$SSH_HOST" \
             bash -s -- "$DEV_REMOTE_PATH" "$BASE_JOURNAL" \
-            "$EXPECTED_JOURNAL" "$ISOLATE" "$PREVIEW_DB" "$upload" 2>&1 <<'EOF'
+            "$EXPECTED_JOURNAL" "$ISOLATE" "$PREVIEW_DB" "$upload" "$PREVIEW_REMOTE_PATH/pr-$PR_NUMBER" "$PR_NUMBER" 2>&1 <<'EOF'
             set -euo pipefail
             cd "$1"
             trap 'rm -rf "$6"' EXIT
+            # Stop the old head before replacing or migrating its database.
+            if [[ -f "$7/.env" ]] && grep -qx 'COMPOSE_PROFILES=checks' "$7/.env"; then
+              (
+                cd "$7"
+                # A failed earlier deploy might have uploaded an older Compose file.
+                if docker compose -p "otr-pr-$8" config --services | grep -Fx checks; then
+                  docker compose -p "otr-pr-$8" rm -s -f checks checks-db </dev/null
+                fi
+              )
+            fi
             export MIGRATIONS_ARCHIVE="$6/migrations.tar.gz"
             EXPECTED_JOURNAL="$(printf %s "$2" | base64 -d)" ./scripts/preview/dev-db.sh sync
             if [[ "$4" == "true" ]]; then
@@ -420,6 +448,8 @@ jobs:
           TS_CLIENT_SECRET: ${{ secrets.TS_PREVIEW_SECRET }}
           PREVIEW_URL: ${{ steps.context.outputs.url }}
           PREVIEW_HOSTNAME: ${{ steps.context.outputs.hostname }}
+          BEHIND: ${{ steps.context.outputs.behind }}
+          CHECKS: ${{ needs.authorize.outputs.checks }}
           PREVIEW_DB: ${{ steps.context.outputs.database }}
         run: |
           set -euo pipefail
@@ -428,13 +458,19 @@ jobs:
           # Per-PR values, appended so the later key wins.
           cat >> .env <<ENVFILE
           IMAGE_TAG=pr-${PR_NUMBER}
+          PREVIEW_PR_NUMBER=${PR_NUMBER}
           PREVIEW_URL=${PREVIEW_URL}
           PREVIEW_HOSTNAME=${PREVIEW_HOSTNAME}
           TS_CLIENT_ID=${TS_CLIENT_ID}
           TS_CLIENT_SECRET=${TS_CLIENT_SECRET}
           ENVFILE
 
-          # Migration PRs point at their own clone, reusing the credentials
+          if [[ "$CHECKS" == true ]]; then
+            [[ "$PREVIEW_DB" == "otr_pr_${PR_NUMBER}" ]]
+            echo 'COMPOSE_PROFILES=checks' >> .env
+          fi
+
+          # Isolated previews point at their own clone, reusing the credentials
           # already in DOCKER_DATABASE_URL rather than repeating them.
           base=$(grep '^DOCKER_DATABASE_URL=' .env | tail -1 | cut -d= -f2-)
           echo "DOCKER_DATABASE_URL=${base%/*}/${PREVIEW_DB}" >> .env
@@ -442,9 +478,21 @@ jobs:
           cp docker-compose-preview.yml docker-compose.yml
           remote="$PREVIEW_REMOTE_PATH/pr-${PR_NUMBER}"
           ssh -o StrictHostKeyChecking=no "$SSH_USER@$SSH_HOST" mkdir -p "$remote"
+          assets=(.env docker-compose.yml preview/ts-config)
+          if [[ "$CHECKS" == true && "$BEHIND" == true ]]; then
+            # The clone must match the default branch. Supply the same files
+            # that produced expected_journal, only to the migrator.
+            cat > docker-compose.migrations.yml <<'MIGRATIONS'
+          services:
+            migrate:
+              volumes:
+                - ./migrations/apps/web/drizzle:/app/apps/web/drizzle:ro
+          MIGRATIONS
+            echo 'COMPOSE_FILE=docker-compose.yml:docker-compose.migrations.yml' >> .env
+            assets+=(docker-compose.migrations.yml "$RUNNER_TEMP/migrations")
+          fi
           scp -o StrictHostKeyChecking=no -r \
-            .env docker-compose.yml preview/ts-config \
-            "$SSH_USER@$SSH_HOST:$remote/"
+            "${assets[@]}" "$SSH_USER@$SSH_HOST:$remote/"
 
       - name: Migrate and start the preview stack
         env:
@@ -453,7 +501,9 @@ jobs:
           PREVIEW_REMOTE_PATH: ${{ secrets.PREVIEW_REMOTE_PATH }}
           DEV_REMOTE_PATH: ${{ secrets.DEV_REMOTE_PATH }}
           PROJECT: ${{ steps.context.outputs.project }}
+          # The seed may trail the shared database. Migrate every clone.
           NEEDS_MIGRATE: ${{ steps.context.outputs.isolate }}
+          CHECKS: ${{ needs.authorize.outputs.checks }}
           EXPECTED_JOURNAL: ${{ steps.context.outputs.expected_journal }}
           PREVIEW_DB: ${{ steps.context.outputs.database }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -462,9 +512,14 @@ jobs:
           status=0
           output=$(ssh -o StrictHostKeyChecking=no "$SSH_USER@$SSH_HOST" \
             bash -s -- "$PREVIEW_REMOTE_PATH/pr-${PR_NUMBER}" "$PROJECT" \
-            "$NEEDS_MIGRATE" "$DEV_REMOTE_PATH" "$EXPECTED_JOURNAL" "$PREVIEW_DB" 2>&1 <<'EOF'
+            "$NEEDS_MIGRATE" "$DEV_REMOTE_PATH" "$EXPECTED_JOURNAL" "$PREVIEW_DB" "$CHECKS" 2>&1 <<'EOF'
             set -euo pipefail
             cd "$1"
+            if [[ "$7" == true ]]; then
+              # Both containers use the deployer's UID for this private socket.
+              mkdir -p -m 700 checks-socket
+              printf 'CHECKS_USER=%s:%s\n' "$(id -u)" "$(id -g)" >> .env
+            fi
             docker compose -p "$2" pull
             . "$4/scripts/preview/dev-db-lib.sh"
 
@@ -486,14 +541,23 @@ jobs:
               exit 1
             fi
 
-            docker compose -p "$2" up -d --remove-orphans
+            if [[ "$7" == true ]]; then
+              # An old PR branch may not contain the checks service yet.
+              if ! docker compose -p "$2" config --services | grep -Fx checks ||
+                 ! docker compose -p "$2" up -d --remove-orphans --wait --wait-timeout 120; then
+                docker compose -p "$2" down --remove-orphans
+                exit 1
+              fi
+            else
+              docker compose -p "$2" up -d --remove-orphans
+            fi
           EOF
           ) || status=$?
           echo "$output"
 
           if (( status != 0 )); then
             {
-              echo "No preview: the migration failed and the stack was stopped."
+              echo "No preview: database verification or startup failed."
               echo "\`$PREVIEW_DB\` was left in place for diagnosis."
               echo
               echo "\`Migrate and start the preview stack\` failed; the output is in the [run log]($RUN_URL)."
@@ -507,6 +571,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JOB_STATUS: ${{ job.status }}
+          CHECKS: ${{ needs.authorize.outputs.checks }}
           PREVIEW_URL: ${{ steps.context.outputs.url }}
           HEAD_SHA: ${{ needs.authorize.outputs.head_sha }}
           PREVIEW_DB: ${{ steps.context.outputs.database }}
@@ -534,6 +599,9 @@ jobs:
             {
               printf '%s\n\n' "Deployed \`${HEAD_SHA:0:7}\`: $PREVIEW_URL"
               printf '%s\n' "Database \`$PREVIEW_DB\`, $size, data $age."
+              if [[ "$CHECKS" == true ]]; then
+                printf '\n%s\n' 'Automated tournament checks enabled. Fetches and statistics are off.'
+              fi
               if [[ "$BEHIND" == "true" ]]; then
                 printf '\n%s\n' "This branch is behind \`$DEFAULT_BRANCH\`, so the preview runs"
                 printf '%s\n' "against the older schema. Rebase to preview against the current one."
@@ -566,12 +634,15 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       ((github.event.action == 'closed' &&
         contains(github.event.pull_request.labels.*.name, 'preview')) ||
-       (github.event.action == 'unlabeled' && github.event.label.name == 'preview'))
+       (github.event.action == 'unlabeled' &&
+        (github.event.label.name == 'preview' ||
+         (github.event.label.name == 'preview:checks' && contains(github.event.pull_request.labels.*.name, 'preview')))))
     runs-on: ubuntu-latest
     environment: dev
 
     env:
       PR_NUMBER: ${{ github.event.pull_request.number }}
+      DISABLE_CHECKS: ${{ github.event.action == 'unlabeled' && github.event.label.name == 'preview:checks' }}
 
     steps:
       - name: Connect to tailscale
@@ -591,10 +662,21 @@ jobs:
         run: |
           set -euo pipefail
           ssh -o StrictHostKeyChecking=no "$SSH_USER@$SSH_HOST" \
-            bash -s -- "$PREVIEW_REMOTE_PATH" "$DEV_REMOTE_PATH" "$PR_NUMBER" <<'EOF'
+            bash -s -- "$PREVIEW_REMOTE_PATH" "$DEV_REMOTE_PATH" "$PR_NUMBER" "$DISABLE_CHECKS" <<'EOF'
             set -euo pipefail
             directory="$1/pr-$3"
             project="otr-pr-$3"
+            # Keep the existing website and clone on an opt-out.
+            if [[ "$4" == true ]]; then
+              if [[ -f "$directory/.env" ]] && grep -qx 'COMPOSE_PROFILES=checks' "$directory/.env"; then
+                cd "$directory"
+                if docker compose -p "$project" config --services | grep -Fx checks; then
+                  docker compose -p "$project" rm -s -f checks checks-db </dev/null
+                fi
+                sed -i '/^COMPOSE_PROFILES=checks$/d' .env
+              fi
+              exit 0
+            fi
             # The sidecar keeps its node across restarts, so stopping it
             # leaves the node offline in the tailnet until Tailscale deletes
             # it. Logging the ephemeral node out deletes it now, so a later
@@ -631,13 +713,18 @@ jobs:
             --jq '.[] | select(.body | startswith("<!-- otr-preview -->")) | .id')
           id=${found%%$'\n'*}
           if [[ -n "$id" ]]; then
-            body=$(printf '<!-- otr-preview -->\n%s\n' \
-              "Preview removed with the \`preview\` label. Add the label again to redeploy.")
+            if [[ "$DISABLE_CHECKS" == true ]]; then
+              body=$(gh api "repos/$GITHUB_REPOSITORY/issues/comments/${id}" --jq '.body' |
+                sed 's/^Automated tournament checks enabled.*$/Automated tournament checks disabled./')
+            else
+              body=$(printf '<!-- otr-preview -->\n%s\n' \
+                "Preview removed with the \`preview\` label. Add the label again to redeploy.")
+            fi
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id}" -f body="$body" >/dev/null
           fi
 
       - name: Delete the preview image tag
-        if: always()
+        if: always() && env.DISABLE_CHECKS != 'true'
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           # Needs the delete scope, which the push steps do not.

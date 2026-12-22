@@ -19,7 +19,7 @@ export default async function Page() {
       <PageHeader
         icon={Users}
         title="Roster issues"
-        description="Confirm opponents or assign players to teams without changing match verification."
+        description="Use the team sheet if the games don't show who played together."
       />
       <Suspense fallback={<RowListSkeleton rows={5} />}>
         <RosterQueue />
