@@ -27,6 +27,7 @@ import {
 } from './procedures/matches/adminProcedures';
 import {
   deleteScoreAdmin,
+  swapScoreTeamAdmin,
   updateScoreAdmin,
 } from './procedures/scores/adminProcedures';
 import {
@@ -223,6 +224,7 @@ export const router = base.router({
   scores: {
     admin: {
       update: updateScoreAdmin,
+      swapTeam: swapScoreTeamAdmin,
       delete: deleteScoreAdmin,
     },
     adminNotes: {
