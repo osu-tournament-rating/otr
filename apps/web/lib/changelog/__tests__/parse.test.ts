@@ -51,24 +51,29 @@ describe('parseReleaseBody', () => {
 
     expect(website).toEqual([
       {
-        text: 'Marked restricted players',
-        items: [line('Their profiles say so')],
+        text: 'Marked restricted players.',
+        items: [line('Their profiles say so.')],
       },
     ]);
     expect(api).toEqual([
       {
-        text: 'Marked restricted players',
-        items: [line('`GET /players/{id}` returns `restricted`')],
+        text: 'Marked restricted players.',
+        items: [line('`GET /players/{id}` returns `restricted`.')],
       },
     ]);
     expect(processor).toEqual([]);
   });
 
-  it('drops the full stop of a one-sentence bullet only', () => {
+  it('ends a bullet with a period when its author left it out', () => {
     const { website } = parseReleaseBody(
-      '## Changelog\n\n- Fixed a.\n- Fixed b. It works now.'
+      '## Changelog\n\n- Fixed a\n- Fixed b.\n- Editable fields:\n- Returns "Not found."'
     );
-    expect(website).toEqual([line('Fixed a'), line('Fixed b. It works now.')]);
+    expect(website).toEqual([
+      line('Fixed a.'),
+      line('Fixed b.'),
+      line('Editable fields:'),
+      line('Returns "Not found."'),
+    ]);
   });
 
   it('keeps the details of an API change with it', () => {
@@ -80,7 +85,7 @@ describe('parseReleaseBody', () => {
     expect(api).toEqual([
       {
         text: 'Fixed the public API:',
-        items: [line('`tiers`'), line('`rulesets`')],
+        items: [line('`tiers`.'), line('`rulesets`.')],
       },
     ]);
   });
@@ -90,8 +95,8 @@ describe('parseReleaseBody', () => {
       '## Changelog\n\n- Changed [settings](https://otr.stagec.net/settings) to show an API key once\n  - Existing keys still work'
     );
     const item = {
-      text: 'Changed [settings](https://otr.stagec.net/settings) to show an API key once',
-      items: [line('Existing keys still work')],
+      text: 'Changed [settings](https://otr.stagec.net/settings) to show an API key once.',
+      items: [line('Existing keys still work.')],
     };
 
     expect(website).toEqual([item]);
@@ -111,11 +116,11 @@ describe('parseReleaseBody', () => {
       ].join('\r\n')
     );
 
-    expect(api).toEqual([line('Removed match lists')]);
+    expect(api).toEqual([line('Removed match lists.')]);
     expect(website).toEqual([
       {
-        text: 'Redesigned beatmap pages',
-        items: [{ text: 'Charts', items: [line('Mod chart')] }],
+        text: 'Redesigned beatmap pages.',
+        items: [{ text: 'Charts.', items: [line('Mod chart.')] }],
       },
     ]);
   });
@@ -131,8 +136,8 @@ describe('buildChangelog', () => {
     ]);
 
     expect(days.map((day) => [day.date, day.website])).toEqual([
-      ['2026-10-19', [line('Next day')]],
-      ['2026-10-18', [line('Tenth'), line('Ninth'), line('First')]],
+      ['2026-10-19', [line('Next day.')]],
+      ['2026-10-18', [line('Tenth.'), line('Ninth.'), line('First.')]],
     ]);
   });
 
@@ -143,8 +148,8 @@ describe('buildChangelog', () => {
     ]);
 
     expect(day.website).toEqual([
-      line('Updated the policy'),
-      line('Added a page'),
+      line('Updated the policy.'),
+      line('Added a page.'),
     ]);
   });
 

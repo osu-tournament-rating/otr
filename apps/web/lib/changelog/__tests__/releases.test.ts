@@ -48,26 +48,26 @@ const second = release('2026.12.22', 'Second');
 describe('createChangelogSource', () => {
   it('shows a new release once the refresh time has passed', async () => {
     const { github, requests, wait, changes } = setup([[first]]);
-    expect(await changes()).toEqual(['First']);
+    expect(await changes()).toEqual(['First.']);
 
     github.pages = [[second, first]];
     github.etag = '"2"';
     wait(RELEASES_REFRESH_MS - 1);
-    expect(await changes()).toEqual(['First']);
+    expect(await changes()).toEqual(['First.']);
     expect(requests).toHaveLength(1);
 
     wait(1);
-    expect(await changes()).toEqual(['Second', 'First']);
+    expect(await changes()).toEqual(['Second.', 'First.']);
   });
 
   it('drops a release deleted on GitHub', async () => {
     const { github, wait, changes } = setup([[second, first]]);
-    expect(await changes()).toEqual(['Second', 'First']);
+    expect(await changes()).toEqual(['Second.', 'First.']);
 
     github.pages = [[second]];
     github.etag = '"2"';
     wait(RELEASES_REFRESH_MS);
-    expect(await changes()).toEqual(['Second']);
+    expect(await changes()).toEqual(['Second.']);
   });
 
   it('asks GitHub once for visitors who arrive together', async () => {
@@ -81,12 +81,12 @@ describe('createChangelogSource', () => {
     await changes();
 
     wait(RELEASES_REFRESH_MS);
-    expect(await changes()).toEqual(['First']);
+    expect(await changes()).toEqual(['First.']);
     expect(errors).toHaveLength(0);
 
     github.down = true;
     wait(RELEASES_REFRESH_MS);
-    expect(await changes()).toEqual(['First']);
+    expect(await changes()).toEqual(['First.']);
     expect(errors).toHaveLength(1);
   });
 
@@ -99,7 +99,7 @@ describe('createChangelogSource', () => {
 
     github.down = false;
     wait(RELEASES_REFRESH_MS);
-    expect(await changes()).toEqual(['First']);
+    expect(await changes()).toEqual(['First.']);
   });
 
   it('reads older pages once, and stops at the first written changelog', async () => {
@@ -117,7 +117,7 @@ describe('createChangelogSource', () => {
 
     const loaded = await changes();
     expect(loaded).toHaveLength(101);
-    expect(loaded).not.toContain('Generated notes');
+    expect(loaded).not.toContain('Generated notes.');
     expect(requests).toEqual([1, 2]);
 
     github.pages[0] = [second, ...page.slice(0, 99)];
@@ -132,9 +132,9 @@ describe('createChangelogSource', () => {
     wait(RELEASES_REFRESH_MS);
     const updated = await changes();
     expect(updated).toHaveLength(101);
-    expect(updated[0]).toBe('Edited');
-    expect(updated).not.toContain('Change 100');
-    expect(updated.at(-1)).toBe('Older');
+    expect(updated[0]).toBe('Edited.');
+    expect(updated).not.toContain('Change 100.');
+    expect(updated.at(-1)).toBe('Older.');
     expect(requests).toEqual([1, 2, 1, 1]);
   });
 });

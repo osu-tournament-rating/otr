@@ -55,8 +55,8 @@ export function changelogAreas(text: string): ChangelogArea[] {
 const BULLET = /^(\s*)[-*]\s+(\S.*)$/;
 const CHANGELOG_HEADING = /^##\s+changelog\s*$/i;
 const NONE = /^none\.?$/i;
-/** The full stop of a bullet that is one sentence. Authors differ on it. */
-const ONLY_FULL_STOP = /(?<!\. .*)\.$/;
+/** Text that ends with its own punctuation, quoted or not. */
+const PUNCTUATED = /[.:!?]["'”’)]?$/;
 
 type AreaItems = Record<ChangelogArea, ChangelogItem[]>;
 
@@ -85,8 +85,10 @@ export function parseReleaseBody(body: string): AreaItems {
     if (!bullet || NONE.test(bullet[2])) continue;
 
     const indent = bullet[1].length;
+    // Bullets end with a period, but some authors left it out.
+    const text = bullet[2].trim();
     const item: ChangelogItem = {
-      text: bullet[2].trim().replace(ONLY_FULL_STOP, ''),
+      text: PUNCTUATED.test(text) ? text : `${text}.`,
       items: [],
     };
     parents = parents.filter((parent) => parent.indent < indent);
