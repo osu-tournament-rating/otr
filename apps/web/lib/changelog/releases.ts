@@ -23,7 +23,8 @@ const FIRST_DATE = '2026-08-16';
  */
 export const RELEASES_REFRESH_MS = 2 * 60 * 1000;
 
-const REQUEST_TIMEOUT_MS = 5_000;
+/** GitHub takes 3 to 7 seconds to list 100 releases, and longer under load. */
+const REQUEST_TIMEOUT_MS = 15_000;
 
 const ReleasePageSchema = z.array(
   z.object({ tag_name: z.string(), body: z.string().nullish() })
