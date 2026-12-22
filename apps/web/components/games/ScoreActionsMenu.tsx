@@ -144,7 +144,7 @@ export default function ScoreActionsMenu({
             title="Delete this score?"
             description={
               <>
-                <p>All associated data will be permanently removed.</p>
+                <p>This permanently deletes the score.</p>
                 <p>This action cannot be undone.</p>
               </>
             }
@@ -153,7 +153,7 @@ export default function ScoreActionsMenu({
             errorText="Failed to delete score"
             onConfirm={async () => {
               await orpc.scores.admin.delete({ id: score.id });
-              toast.success('Score deleted successfully');
+              toast.success('Score deleted');
               router.refresh();
             }}
           />

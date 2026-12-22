@@ -332,7 +332,7 @@ test.describe('My reports', () => {
         await submit.click();
 
         await expect(
-          page.getByText('Report submitted successfully', { exact: true })
+          page.getByText('Report submitted', { exact: true })
         ).toBeVisible({ timeout: 10000 });
         await expect(dialog).toBeHidden({ timeout: 10000 });
 

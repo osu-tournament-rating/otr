@@ -258,7 +258,7 @@ const bannedLoginRedirectPlugin = (): BetterAuthPlugin => ({
                 const path = ctx.path ?? '';
                 const isAuthCallback = path.startsWith('/callback');
                 const bannedMessage =
-                  'You have been banned from this application. Please contact support if you believe this is an error.';
+                  'You have been banned from this application. If you think this is a mistake, contact support.';
 
                 if (isAuthCallback) {
                   const origin = (() => {

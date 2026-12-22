@@ -246,7 +246,7 @@ export const BeatmapClosenessSummarySchema = z.object({
   cohort: z
     .object({
       ruleset: RulesetSchema.describe(
-        "The dominant cohort's games.ruleset, which can disagree with beatmap.ruleset — mania maps stored as ManiaOther are routinely played as 4K."
+        "The dominant cohort's games.ruleset, which can disagree with beatmap.ruleset. For example, mania maps stored as ManiaOther are often played as 4K."
       ),
       teamSize: z
         .number()

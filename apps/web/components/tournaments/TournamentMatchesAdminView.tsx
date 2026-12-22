@@ -120,7 +120,7 @@ export default function TournamentMatchesAdminView({
 
     result.warnings?.forEach((warning) => toast.warning(warning));
     toast.success(
-      `Successfully removed ${formatCountOf(result.removedCount, 'match', 'matches')}`
+      `Removed ${formatCountOf(result.removedCount, 'match', 'matches')}`
     );
     setSelectedMatchIds(new Set());
     router.refresh();
@@ -130,7 +130,7 @@ export default function TournamentMatchesAdminView({
     const entries = splitEntries(matchIdsToAdd);
 
     if (entries.length === 0) {
-      toast.error('Please enter match IDs or URLs');
+      toast.error('Enter match IDs or URLs');
       return;
     }
 
@@ -142,8 +142,8 @@ export default function TournamentMatchesAdminView({
         .join(', ');
       toast.error(
         invalid.length === 1
-          ? `Invalid match ID: ${listed}. IDs must be positive integers not exceeding ${formatCount(MAX_MATCH_ID)}.`
-          : `Invalid match IDs found: ${listed}${invalid.length > 3 ? ` and ${formatCount(invalid.length - 3)} more` : ''}. IDs must be positive integers not exceeding ${formatCount(MAX_MATCH_ID)}.`
+          ? `Invalid match ID: ${listed}. IDs must be whole numbers from 1 to ${formatCount(MAX_MATCH_ID)}.`
+          : `Invalid match IDs found: ${listed}${invalid.length > 3 ? ` and ${formatCount(invalid.length - 3)} more` : ''}. IDs must be whole numbers from 1 to ${formatCount(MAX_MATCH_ID)}.`
       );
       return;
     }
@@ -326,7 +326,7 @@ export default function TournamentMatchesAdminView({
               if (!open) setMatchIdsToAdd('');
             }}
             title="Add matches"
-            description="Enter osu! match IDs or URLs to add to the tournament. Match data will be automatically fetched from the osu! API."
+            description="Enter osu! match IDs or URLs to add to the tournament. Match data is fetched from the osu! API."
             onSubmit={(event) => {
               event.preventDefault();
               void addMatches();
@@ -390,9 +390,8 @@ export default function TournamentMatchesAdminView({
             description={
               <>
                 <p>
-                  This will permanently delete the selected matches from{' '}
-                  {tournamentName}. All games and scores within these matches
-                  will also be deleted.
+                  This permanently deletes the selected matches from{' '}
+                  {tournamentName}, including their games and scores.
                 </p>
                 <p>This action cannot be undone.</p>
               </>

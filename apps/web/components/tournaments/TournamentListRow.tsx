@@ -162,9 +162,8 @@ export default function TournamentListRow({
                         className="wrap-anywhere whitespace-pre-wrap"
                       >
                         {note.note}
-                        <span className="text-muted-foreground">
-                          {' '}
-                          — {note.adminUser.player.username}
+                        <span className="block text-muted-foreground">
+                          {note.adminUser.player.username}
                         </span>
                       </li>
                     ))}

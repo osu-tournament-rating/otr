@@ -36,7 +36,7 @@ export const getDescendantAuditCounts = publicProcedure
   .input(DescendantAuditCountsInputSchema)
   .output(DescendantAuditCountsResponseSchema)
   .route({
-    summary: 'Count audit entries recorded against an entity’s children',
+    summary: "Count audit entries recorded against an entity's children",
     description: [
       'Returns how many audit entries exist for each level below an entity: matches, games and scores',
       'for a tournament; games and scores for a match; scores for a game.',
@@ -97,7 +97,7 @@ export const getDescendantAuditTimeline = publicProcedure
   .input(DescendantAuditInputSchema)
   .output(DescendantAuditResponseSchema)
   .route({
-    summary: 'Get audit history for an entity’s children',
+    summary: "Get audit history for an entity's children",
     description: [
       'Returns the audit entries recorded against every descendant of a given type, newest first.',
       'Use it to see what a tournament rejection did to its matches, games and scores.',
@@ -106,12 +106,12 @@ export const getDescendantAuditTimeline = publicProcedure
       '(tournament → match → game → score).',
       '',
       'Each item carries the descendant it belongs to, plus the intermediate entities between it',
-      'and the requested entity, so the result can be linked back to each child’s own audit page.',
+      "and the requested entity, so the result can be linked back to each child's own audit page.",
       '',
       'Matches deleted from a tournament keep their history under it, ending with the deletion.',
       'Games and scores are listed only while they still exist.',
       '',
-      '**Pagination** — offset-based with `page` and `pageSize`.',
+      '**Pagination** is offset-based. Use the `page` and `pageSize` parameters.',
       `\`total\` stops counting at ${COUNT_CAP}; \`totalCapped\` marks it as a lower bound.`,
       '',
       '**Examples**',

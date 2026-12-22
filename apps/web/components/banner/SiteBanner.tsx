@@ -4,7 +4,7 @@ import { Callout } from '@/components/kit/feedback/Callout';
 import { useSession } from '@/lib/hooks/useSession';
 
 export const MAINTENANCE_NOTICE =
-  'Ratings are pending recalculation, performance may be degraded';
+  'Weekly rating maintenance is underway, so pages may load slower than usual';
 export const SIGNED_OUT_NOTICE =
   'Some features are not available while signed out.';
 

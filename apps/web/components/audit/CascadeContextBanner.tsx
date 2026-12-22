@@ -246,7 +246,7 @@ export default function CascadeContextBanner({
               {entityName}
             </EntityLink>{' '}
             {actionLabel}
-            {context.descendants.length > 0 && ' — also affected:'}
+            {context.descendants.length > 0 && '. Also affected:'}
           </>
         )}
       </p>

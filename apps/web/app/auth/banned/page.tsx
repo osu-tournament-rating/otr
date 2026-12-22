@@ -46,7 +46,7 @@ export default async function BannedPage(props: BannedPageProps) {
       icon={ShieldAlert}
       tone="destructive"
       title={<span data-testid="banned-heading">Account suspended</span>}
-      description="Your osu! Tournament Rating account has been temporarily disabled. If you believe this is an error, please contact the administrators."
+      description="Your account has been temporarily disabled. If you think this is a mistake, contact the administrators."
     >
       {reason ? (
         <p className="break-words text-muted-foreground">

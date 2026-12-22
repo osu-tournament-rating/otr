@@ -149,7 +149,7 @@ export default function TournamentSubmissionForm() {
       // The visitor stays on the form to submit more; its page shows the
       // matches and beatmaps being fetched.
       const toastId = `tournament-submitted-${result.id}`;
-      toast.success('Tournament submitted successfully', {
+      toast.success('Tournament submitted', {
         id: toastId,
         duration: 10_000,
         action: (
@@ -454,8 +454,7 @@ export default function TournamentSubmissionForm() {
         title="Continue without beatmaps?"
         description={
           <p>
-            You are submitting a tournament without any beatmap links. This is
-            strongly discouraged.
+            This tournament has no beatmap links. Add the mappool if you can.
           </p>
         }
         confirmLabel="Continue without beatmaps"
@@ -478,5 +477,5 @@ function extractErrorMessage(error: unknown): string {
     if (typeof message === 'string' && message) return message;
   }
 
-  return 'Failed to submit tournament. Please try again.';
+  return 'Failed to submit tournament. Try again.';
 }

@@ -520,7 +520,7 @@ function MassEnqueue() {
 
             if (totalUpdated > 0) {
               toast.success(
-                `Successfully enqueued ${formatCountOf(totalUpdated, 'item')} for refetch.`
+                `Enqueued ${formatCountOf(totalUpdated, 'item')} for refetch.`
               );
             }
 
@@ -536,7 +536,7 @@ function MassEnqueue() {
       } catch (error) {
         console.error('[admin] mass enqueue failed', error);
 
-        let message = 'Mass enqueue failed. Please try again.';
+        let message = 'Mass enqueue failed. Try again.';
 
         if (error && typeof error === 'object' && 'message' in error) {
           const errorMessage = String(error.message);
@@ -574,7 +574,7 @@ function MassEnqueue() {
       <FormSection
         icon={ListRestart}
         title="Mass enqueue"
-        description="Mass enqueue beatmaps, matches, and players for refetch. Enter IDs separated by commas, spaces, or newlines. Only IDs that exist in the database will be enqueued."
+        description="Enqueue beatmaps, matches, and players for refetch. Separate IDs with commas, spaces, or new lines. IDs that are not in the database are skipped."
       >
         <FormGrid columns={3}>
           <IdField

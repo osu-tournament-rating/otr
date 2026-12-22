@@ -16,7 +16,7 @@ export default function TournamentListError() {
   return (
     <SectionError
       title="Tournaments could not load"
-      description="The archive is temporarily unavailable. Try the request again."
+      description="The tournament list is temporarily unavailable. Try again."
       retrying={retrying}
       onRetry={() => startRetry(() => router.refresh())}
     />

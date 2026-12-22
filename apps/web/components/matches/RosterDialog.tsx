@@ -171,8 +171,8 @@ function RosterEditor({
           ? 'Rosters cleared'
           : review.status === VerificationStatus.Verified &&
               review.tournamentStatus === VerificationStatus.Verified
-            ? 'o!TR saved the rosters and queued a statistics update.'
-            : 'o!TR saved the rosters and queued automated checks.'
+            ? 'Rosters saved. A statistics update is queued.'
+            : 'Rosters saved. Automated checks are queued.'
       );
       void mutate(
         (key) =>

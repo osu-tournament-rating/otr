@@ -236,11 +236,11 @@ const CALLOUT_DEMO: Record<
   },
   warning: {
     icon: TriangleAlert,
-    text: 'Ratings are pending recalculation, performance may be degraded',
+    text: 'Weekly rating maintenance is underway, so pages may load slower than usual',
   },
   danger: {
     icon: OctagonAlert,
-    text: 'Permanently delete your account and remove your data from o!TR. Your player profile will remain public.',
+    text: 'Permanently delete your account and your data. Your player profile will remain public.',
   },
 };
 

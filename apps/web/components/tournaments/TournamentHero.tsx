@@ -318,8 +318,8 @@ export default function TournamentHero({
                   rejected.
                 </p>
                 <p>
-                  This processes the tournament and all its children (matches,
-                  games, scores). This action cannot be undone.
+                  This applies to the tournament and all its matches, games and
+                  scores. This action cannot be undone.
                 </p>
               </>
             }
@@ -330,7 +330,7 @@ export default function TournamentHero({
               await orpc.tournaments.admin.acceptPreVerificationStatuses({
                 id: tournament.id,
               });
-              toast.success('Pre-verification statuses accepted successfully');
+              toast.success('Pre-verification statuses accepted');
               router.refresh();
             }}
           />
@@ -344,7 +344,11 @@ export default function TournamentHero({
             title="Reset automated checks?"
             description={
               <>
-                <p>This action will cascade to all children.</p>
+                <p>
+                  The checks run again on the tournament and its matches, games
+                  and scores. Verified and rejected data stays as it is unless
+                  you tick the box below.
+                </p>
                 <p>This action cannot be undone.</p>
               </>
             }
@@ -447,8 +451,8 @@ export default function TournamentHero({
             description={
               <>
                 <p>
-                  This action unlinks all beatmaps from the tournament. The
-                  beatmaps themselves will not be deleted from the system.
+                  This unlinks every beatmap from the tournament. The beatmaps
+                  are not deleted.
                 </p>
                 <p>This action cannot be undone.</p>
               </>
@@ -460,7 +464,7 @@ export default function TournamentHero({
               await orpc.tournaments.admin.deleteBeatmaps({
                 id: tournament.id,
               });
-              toast.success('Pooled beatmaps unlinked successfully');
+              toast.success('Pooled beatmaps unlinked');
               router.refresh();
             }}
           />
@@ -474,7 +478,7 @@ export default function TournamentHero({
             errorText="Failed to delete tournament"
             onConfirm={async () => {
               await orpc.tournaments.admin.delete({ id: tournament.id });
-              toast.success('Tournament deleted successfully');
+              toast.success('Tournament deleted');
               router.replace('/tournaments');
               router.refresh();
             }}

@@ -179,9 +179,7 @@ export default function TournamentBeatmapsAdminView({
     });
 
     result.warnings?.forEach((warning) => toast.warning(warning));
-    toast.success(
-      `Successfully removed ${formatCountOf(selectedRows.length, 'beatmap')}`
-    );
+    toast.success(`Removed ${formatCountOf(selectedRows.length, 'beatmap')}`);
     setSelectedBeatmapIds(new Set());
     router.refresh();
   };
@@ -190,7 +188,7 @@ export default function TournamentBeatmapsAdminView({
     const entries = splitBeatmapInput(beatmapIdsToAdd);
 
     if (entries.length === 0) {
-      toast.error('Please enter beatmap IDs or URLs');
+      toast.error('Enter beatmap IDs or URLs');
       return;
     }
 
@@ -202,8 +200,8 @@ export default function TournamentBeatmapsAdminView({
         .join(', ');
       toast.error(
         invalid.length === 1
-          ? `Invalid beatmap ID: ${listed}. IDs must be positive integers not exceeding ${formatCount(MAX_BEATMAP_OSU_ID)}.`
-          : `Invalid beatmap IDs found: ${listed}${invalid.length > 3 ? ` and ${formatCount(invalid.length - 3)} more` : ''}. IDs must be positive integers not exceeding ${formatCount(MAX_BEATMAP_OSU_ID)}.`
+          ? `Invalid beatmap ID: ${listed}. IDs must be whole numbers from 1 to ${formatCount(MAX_BEATMAP_OSU_ID)}.`
+          : `Invalid beatmap IDs found: ${listed}${invalid.length > 3 ? ` and ${formatCount(invalid.length - 3)} more` : ''}. IDs must be whole numbers from 1 to ${formatCount(MAX_BEATMAP_OSU_ID)}.`
       );
       return;
     }
@@ -440,8 +438,8 @@ export default function TournamentBeatmapsAdminView({
             description={
               <>
                 <p>
-                  This will unlink the selected beatmaps from {tournamentName}.
-                  The beatmaps themselves will not be deleted from the system.
+                  This unlinks the selected beatmaps from {tournamentName}. The
+                  beatmaps are not deleted.
                 </p>
                 <p>This action cannot be undone.</p>
               </>

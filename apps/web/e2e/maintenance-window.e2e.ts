@@ -105,7 +105,7 @@ test.describe('Maintenance window', () => {
     await expect(
       page.locator('[data-testid="maintenance-window-banner"]')
     ).toContainText(
-      'Ratings are pending recalculation, performance may be degraded'
+      'Weekly rating maintenance is underway, so pages may load slower than usual'
     );
   });
 

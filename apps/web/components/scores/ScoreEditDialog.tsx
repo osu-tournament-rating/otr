@@ -236,7 +236,7 @@ export default function ScoreEditDialog({
         title={askingForNote ? 'Admin note required' : 'Edit score'}
         description={
           askingForNote
-            ? 'You are modifying sensitive values. Please provide a note explaining the reason for these changes.'
+            ? 'Add a note explaining why you changed this score.'
             : `Editing score ${formatId(score.id)}`
         }
         onSubmit={askingForNote ? undefined : form.handleSubmit(onSubmit)}
