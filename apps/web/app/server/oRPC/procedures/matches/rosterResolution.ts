@@ -160,7 +160,7 @@ export async function readRoster(db: Reader, matchId: number) {
   if (!match) throw new ORPCError('NOT_FOUND', { message: 'Match not found' });
   if (match.lobbySize !== 1)
     throw new ORPCError('BAD_REQUEST', {
-      message: 'Roster resolution requires a 1v1 tournament.',
+      message: 'You can edit rosters only for 1v1 tournaments.',
     });
   const rows = await activePlays(db, eq(games.matchId, matchId));
   const eligible = eligiblePlays(
@@ -210,20 +210,24 @@ export async function saveRoster(context: Context, input: SaveRosterInput) {
     if (current.locked)
       throw new ORPCError('BAD_REQUEST', {
         message:
-          'A rejected match or tournament cannot receive a roster decision.',
+          current.tournamentStatus === VerificationStatus.Rejected
+            ? "You can't edit rosters in a rejected tournament."
+            : "You can't edit rosters for a rejected match.",
       });
     if (current.revision !== input.revision)
       throw new ORPCError('CONFLICT', {
-        message: 'The match changed. Reopen the roster preview before saving.',
+        message: 'The match changed. Reopen the roster editor before you save.',
       });
     if (!current.supported)
       throw new ORPCError('BAD_REQUEST', {
-        message: 'This match already has native team assignments.',
+        message: current.games.length
+          ? 'All eligible games have team assignments.'
+          : 'This match has no eligible games.',
       });
     if (input.sides && !validRosters(current.games, input.sides))
       throw new ORPCError('BAD_REQUEST', {
         message:
-          'Assign every active player once and keep opponents on different sides.',
+          'Assign each player to one team. Put opponents on different teams.',
       });
     const decision = input.sides ? normalizeRosters(input.sides) : null;
     const tournamentId = current.tournamentId;
@@ -269,7 +273,7 @@ export async function saveRoster(context: Context, input: SaveRosterInput) {
       )
         throw new ORPCError('CONFLICT', {
           message:
-            'These players were opponents or have conflicting roster decisions in this tournament.',
+            'These rosters conflict with another match in this tournament. Check the team sheet.',
         });
     }
     if (!same)

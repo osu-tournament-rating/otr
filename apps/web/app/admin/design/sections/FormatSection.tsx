@@ -628,7 +628,7 @@ export default function FormatSection() {
         id="format-audit-change"
         name="AuditFieldChange"
         importPath="@/components/kit/format/AuditFieldChange"
-        description="One changed field in an audit entry: a sentence-case label, the old value muted and struck through, and the new value, with mods, timestamps, enums and users written out."
+        description="Each row shows the old value with a line through it, then the new value. The roster example groups players by team."
       >
         <AuditChangeList>
           {AUDIT_CHANGES.map((change) => (
