@@ -39,6 +39,8 @@ The [roster queue](https://otr.stagec.net/admin/rosters) lists matches that a wo
 
 o!TR records roster limits in the tournament audit log and team assignments in the match audit log. Score colors and verification decisions stay the same. The worker checks pending matches and updates statistics for verified results. **Clear rosters** returns the match to the queue.
 
+Once a match's rosters are known, **Swap teams** in the menu of a head to head score moves that player to the other side. Everyone whose side depends on facing them moves too.
+
 ### Restricted player data
 
 Match data involving players who were restricted, including those who were tournament banned for foul play, is handled by the system just like any other match data. However, restricted players will not appear on any rating leaderboards. Depending on the influence of such players on the match, the o!TR team may include or exclude such games or matches from verification on a case-by-case basis.
@@ -52,7 +54,7 @@ The o!TR admins have the ability to manually modify match data in the database, 
 - Correcting the EZ (or other mod) multipliers specified in a particular tournament's ruleset by manually changing the appropriate scores across that tournament, in place of the [[Data Processing Overview#Data Manipulation|automatic 1.75x EZ multiplier]]
 - Adding a new score to correct a lobby size mismatch if (1) the player disconnected mid-game but provided a local replay or records of an on-stream score and (2) that data was actually used as the source of truth for tournament proceedings
 - Excluding a referee’s score from a 1v1 game when the referee did not compete
-- Reassigning team rosters in a `TeamVS` match in case a player mistakenly assigned themselves the wrong team color for a game
+- Reassigning team rosters in a `TeamVS` match in case a player mistakenly assigned themselves the wrong team color for a game (**Swap teams** in a score's menu)
 - Removing "phantom mods" that mistakenly appear in scores (for example, players may mistakenly appear to play a map with the DT mod if the previous map was played with DT)
 - Merging two matches into one if a match was split across two MP links due to technical difficulties
 
