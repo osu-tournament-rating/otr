@@ -65,6 +65,11 @@ with `!`, as in `feat(web)!: ...`. Do not use a `BREAKING CHANGE:` footer.
   user-facing changes, linking the pages they touch. Write `- None` when
   nothing user-facing changed. Keep the `<!-- changelog:end -->` marker.
   `.github/scripts/release-notes.ts` enforces the title and changelog format.
+- The site's changelog page sorts those bullets into tabs by their words. "API"
+  or an endpoint such as `GET /leaderboard` puts a bullet on the API tab, and
+  on the Website tab too when it links a page or names the site.
+  "processor", "replay", or "starting rating" puts it on the Processor tab.
+  Every other bullet is on the Website tab.
 - Sign the description after `<!-- changelog:end -->` as specified under
   Signature in the root `AGENTS.md`.
 - Do not capture or attach screenshots, or any other screenshot evidence.

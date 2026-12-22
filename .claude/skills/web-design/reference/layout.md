@@ -247,6 +247,8 @@ At the top of a panel, under a PageHeader, give the strip a divider and let the 
 </Panel>
 ```
 
+On a page that scrolls for many screens, such as the changelog, keep the strip in view with an opaque background: `className="sticky top-(--header-height-px) z-10 border-b bg-muted"`.
+
 Do:
 
 - Use it only to switch views of one entity: the one in the hero, or the one the page is about.

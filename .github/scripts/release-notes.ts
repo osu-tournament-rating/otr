@@ -5,6 +5,8 @@
 // `## Changelog` of bullets ending at CHANGELOG_END, and the release body is
 // the pull request link followed by those bullets. Anything after the marker,
 // such as a signature, never reaches the release.
+// The site's changelog page reads these bullets back from the release, in
+// apps/web/lib/changelog/parse.ts.
 //
 // A release covers master's first-parent commits since the previous release.
 // A pull request merged with a merge commit, such as one that imports another

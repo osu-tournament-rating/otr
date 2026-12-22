@@ -82,7 +82,8 @@ worker defers osu! fetches.
 ## Environments and releases
 
 - Every merge to `master` deploys to production after CI passes, and is
-  published as a GitHub release tagged by date. There is no staging.
+  published as a GitHub release tagged by date. The site's changelog page
+  shows the bullets of those releases. There is no staging.
 - A deploy runs pending database migrations, then restarts the stack. It
   rebuilds the processor image only when `apps/processor` changed, and installs
   `apps/scripts` on the host every time.
