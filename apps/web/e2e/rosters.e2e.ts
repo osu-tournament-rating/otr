@@ -128,12 +128,22 @@ test.describe('Roster review', () => {
       const dialog = page.getByRole('dialog', { name: 'Resolve rosters' });
       const save = dialog.getByRole('button', { name: 'Save rosters' });
       await expect(save).toBeDisabled();
-      const choose = dialog.getByRole('combobox', { name: 'Team for P3' });
-      await choose.click();
-      await page.getByRole('option', { name: 'Team 2' }).click();
+      const choices = dialog.getByRole('radiogroup', {
+        name: 'Who was on the same team as P1?',
+      });
+      await expect(choices).toHaveAccessibleDescription(
+        'P3 and P4 played only each other, in game #2.'
+      );
+      await expect(choices.getByRole('radio', { checked: true })).toHaveCount(
+        0
+      );
+      const team = dialog.getByRole('group', { name: 'Team 1' });
+      await expect(team.getByRole('listitem')).toHaveText(['P1', 'P3 or P4']);
+      await choices.getByRole('radio', { name: 'P4' }).click();
+      await expect(team.getByRole('listitem')).toHaveText(['P1', 'P4']);
       await expect(dialog.getByRole('status')).toContainText('Draw');
-      await choose.click();
-      await page.getByRole('option', { name: 'Team 1' }).click();
+      await choices.getByRole('radio', { name: 'P3' }).click();
+      await expect(team.getByRole('listitem')).toHaveText(['P1', 'P3']);
       await expect(dialog.getByRole('status')).toContainText('Team 1 wins');
       await expect(save).toBeEnabled();
       const request = page.waitForRequest(
@@ -229,13 +239,14 @@ test.describe('Roster review', () => {
         .evaluate((body) => body.scrollWidth - body.clientWidth);
       expect(overflow).toBeLessThanOrEqual(0);
       await expect(
-        d.getByText('Inferred across matches', { exact: true })
+        d.getByText('their teams come from other matches')
       ).toBeInViewport({ ratio: 1 });
       const adjust = d.getByRole('button', { name: 'Adjust teams' });
       await expect(adjust).toBeVisible();
+      await expect(d.getByRole('radio')).toHaveCount(0);
       await adjust.click();
-      await d.getByRole('combobox', { name: 'Team for P3' }).click();
-      await page.getByRole('option', { name: 'Team 2' }).click();
+      await expect(d.getByRole('radio', { name: 'P3' })).toBeChecked();
+      await d.getByRole('radio', { name: 'P4' }).click();
       await expect(d.getByRole('status')).toContainText('Team 1 wins 2 to 1');
       const request = page.waitForRequest(
         '**/rpc/matches/admin/resolveRoster*'
@@ -365,27 +376,21 @@ test.describe('Roster review', () => {
           [1, 4],
           [2, 3],
         ]);
-        await expect(d).toContainText(
-          "2 of 10 games don't fit two fixed teams."
-        );
-        const conflicts = d.getByRole('table', { name: 'Conflicting games' });
-        const cells = (game: number) =>
-          conflicts
-            .getByRole('row')
-            .filter({ has: page.getByRole('link', { name: 'Game #' + game }) })
-            .getByRole('cell');
-        await expect(conflicts.getByRole('link')).toHaveText([
-          'Game #2',
-          'Game #5',
-        ]);
-        await expect(cells(2).nth(1)).toContainText('No value');
-        await expect(cells(2).nth(2)).toContainText(/P4\s*P3/);
-        await expect(cells(5).nth(1)).toContainText(/P2\s*P1/);
-        await expect(cells(5).nth(2)).toContainText('No value');
-        await d.getByText('8 other games', { exact: true }).click();
+        await expect(d).toContainText("2 of 10 games don't fit these teams");
+        const teams = (n: number) =>
+          d.getByRole('group', { name: 'Team ' + n }).getByRole('listitem');
+        await expect(teams(1)).toHaveText(['P1', 'P2']);
+        await expect(teams(2)).toHaveText(['P3', 'P4']);
         await expect(
-          d.getByRole('table', { name: 'Other games' }).getByRole('link')
-        ).toHaveText([1, 3, 4, 6, 7, 8, 9, 10].map((id) => 'Game #' + id));
+          d.getByRole('list', { name: 'Conflicts' }).getByRole('listitem')
+        ).toHaveText([
+          'P4 vs P3Both on Team 2Game #2',
+          'P2 vs P1Both on Team 1Game #5',
+        ]);
+        await d.getByText('10 games', { exact: true }).click();
+        const games = d.getByRole('list', { name: 'Games' });
+        await expect(games.getByRole('listitem')).toHaveCount(10);
+        await expect(games.getByLabel('Conflict')).toHaveCount(2);
         await expect(d).not.toContainText('765,432');
         const overflow = await d
           .locator('[data-slot="dialog-body"]')
@@ -400,11 +405,11 @@ test.describe('Roster review', () => {
           [2, 3],
           [3, 1],
         ]);
-        await expect(d).toContainText('At least 1 must be wrong.');
+        await expect(d).toContainText('At least 1 of these 3 games is wrong');
         await expect(
-          d.getByRole('table', { name: 'Conflicting games' }).getByRole('link')
+          d.getByRole('list', { name: 'Conflicts' }).getByRole('listitem')
         ).toHaveCount(3);
-        await expect(d.getByText('Likely teams')).toHaveCount(0);
+        await expect(d.getByRole('group', { name: /^Team/ })).toHaveCount(0);
       });
     });
     test('sets a roster limit from the scoped view and shows active teammates', async ({
