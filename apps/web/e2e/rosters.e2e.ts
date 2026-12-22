@@ -563,6 +563,43 @@ test.describe('Roster review', () => {
             .getByRole('cell')
         ).toHaveText(['Game #2', 'P3', 'P4']);
       });
+      test('keeps teammates together when the lowest player ID is on the blue team', async ({
+        page,
+      }) => {
+        // Team colors list red first, but the dialog puts player 1 on Team 1.
+        const d = await open(
+          page,
+          [
+            [1, 2],
+            [3, 4],
+          ],
+          {
+            issue: 'merge',
+            inference: {
+              status: 'native',
+              sides: [
+                [2, 4],
+                [1, 3],
+              ],
+            },
+          }
+        );
+        const teams = (n: number) =>
+          d.getByRole('group', { name: 'Team ' + n }).getByRole('listitem');
+        await expect(teams(1)).toHaveText(['P1', 'P3']);
+        await expect(teams(2)).toHaveText(['P2', 'P4']);
+        await page.route('**/rpc/matches/admin/resolveRoster*', (r) =>
+          r.fulfill({ json: { json: { changed: true } } })
+        );
+        const request = page.waitForRequest(
+          '**/rpc/matches/admin/resolveRoster*'
+        );
+        await d.getByRole('button', { name: 'Confirm rosters' }).click();
+        expect((await request).postDataJSON().json.sides).toEqual([
+          [1, 3],
+          [2, 4],
+        ]);
+      });
       test('asks for nothing when the games already show the opponents', async ({
         page,
       }) => {

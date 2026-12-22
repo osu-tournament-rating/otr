@@ -120,11 +120,14 @@ function RosterEditor({
   const automatic =
     !!review.inference?.sides && review.inference.status !== 'confirmed';
   const conflict = review.inference?.status === 'conflict';
-  const saved = valid
+  const found = valid
     ? review.decision
     : automatic
       ? review.inference?.sides
       : null;
+  // Team colors list red first. Put the lowest player ID on Team 1, as the
+  // groups do, or the groups after the first would land on the wrong side.
+  const saved = found ? normalizeRosters(found) : null;
   const [orientations, choose] = useState<(Orientation | null)[]>(
     () =>
       groups?.map(([one], i) =>
