@@ -19,11 +19,7 @@
       var DELETE_CASCADE_DESCRIPTION = h(
         React.Fragment,
         null,
-        h(
-          'p',
-          null,
-          'This action will cascade to all children. All associated data will be permanently removed.'
-        ),
+        h('p', null, 'This permanently deletes it and everything under it.'),
         h('p', null, 'This action cannot be undone.')
       );
       function Demo() {
@@ -52,7 +48,7 @@
             description: h(
               'p',
               null,
-              'You are submitting a tournament without any beatmap links. This is strongly discouraged.'
+              'This tournament has no beatmap links. Add the mappool if you can.'
             ),
             confirmLabel: 'Continue without beatmaps',
             onConfirm: function () {

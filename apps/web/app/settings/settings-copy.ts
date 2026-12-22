@@ -6,7 +6,7 @@ export const SETTINGS_COPY = {
   friends: 'Sync your osu! friends list to filter the leaderboard by friends.',
   apiKeys: 'Use o!TR in spreadsheets and other tools via the API.',
   apiKeysReminder:
-    'Remember not to leave your keys in sheet templates or other places by mistake.',
+    "Don't leave your keys in sheet templates or other files you share.",
   deleteAccount:
-    'Permanently delete your account and remove your data from o!TR. Your player profile will remain public.',
+    'Permanently delete your account and your data. Your player profile will remain public.',
 } as const;

@@ -168,7 +168,7 @@ export default function GameActionsMenu({
             errorText="Failed to delete game"
             onConfirm={async () => {
               await orpc.games.admin.delete({ id: game.id });
-              toast.success('Game deleted successfully');
+              toast.success('Game deleted');
               router.refresh();
             }}
           />

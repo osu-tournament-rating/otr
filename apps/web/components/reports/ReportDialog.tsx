@@ -152,9 +152,9 @@ export function ReportDialog({
       form.reset();
       if (openProp === undefined) setUncontrolledOpen(false);
       onOpenChange?.(false);
-      toast.success('Report submitted successfully');
+      toast.success('Report submitted');
     } catch {
-      toast.error('Failed to submit report. Please try again.');
+      toast.error('Failed to submit report. Try again.');
     }
   }
 

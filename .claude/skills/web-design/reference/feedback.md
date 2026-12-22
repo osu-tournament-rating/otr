@@ -298,7 +298,7 @@ export default function NotFound() {
   icon={ShieldAlert}
   tone="destructive"
   title={<span data-testid="banned-heading">Account suspended</span>}
-  description="Your osu! Tournament Rating account has been temporarily disabled. If you believe this is an error, please contact the administrators."
+  description="Your account has been temporarily disabled. If you think this is a mistake, contact the administrators."
 >
   {reason ? (
     <p className="break-words text-muted-foreground">
@@ -359,8 +359,8 @@ import { Callout } from '@/components/kit/feedback/Callout';
     </Button>
   }
 >
-  Permanently delete your account and remove your data from o!TR. Your player
-  profile will remain public.
+  Permanently delete your account and your data. Your player profile will remain
+  public.
 </Callout>;
 
 // components/banner/SiteBanner.tsx: the one strip under the site header
@@ -370,7 +370,7 @@ import { Callout } from '@/components/kit/feedback/Callout';
   role="status"
   data-testid="maintenance-window-banner"
 >
-  Ratings are pending recalculation, performance may be degraded
+  Weekly rating maintenance is underway, so pages may load slower than usual
 </Callout>;
 ```
 

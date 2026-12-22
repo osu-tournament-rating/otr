@@ -570,7 +570,7 @@ import { LoadMore } from '@/components/kit/tables/LoadMore';
 />;
 ```
 
-- Readout: "Showing 50 of 1,214", "Showing 50" when the total is unknown (`totalCount` `null` or left out), "Showing all 214" at the end, or "You’ve reached the end" there when `shownCount` is left out.
+- Readout: "Showing 50 of 1,214", "Showing 50" when the total is unknown (`totalCount` `null` or left out), "Showing all 214" at the end, or "You've reached the end" there when `shownCount` is left out.
 - `pageSize`: the size of the first batch. When it already holds everything (`hasMore` is false and `shownCount` is at most `pageSize`), LoadMore renders nothing, so a feed of 12 events has no "Showing all 12" footer. Pass it whenever the list knows that size.
 - `label`: the button's text, "Load more" by default, "Show more" for a short list shown in part. The readout already says how many entries there are, so keep counts out of the label.
 - `loading` disables the button and shows a spinner (the kit Button's `pending`, an outline `sm` Button); the label stays as it is.

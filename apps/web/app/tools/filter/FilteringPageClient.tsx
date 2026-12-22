@@ -39,9 +39,9 @@ function HostComplianceCallout() {
           before using this tool in officially-supported tournaments.
         </li>
         <li>
-          After creating a filter report, hosts must copy the provided forum
-          post text exactly as-is and include it in their tournament forum post.
-          Do not modify the filtering result.
+          After creating a filter report, copy the forum post text into your
+          tournament&apos;s forum post. Do not change it or the filtering
+          result.
         </li>
       </ol>
     </Callout>
@@ -65,7 +65,7 @@ export default function FilteringPageClient({
       <PageHeader
         icon={Filter}
         title="Tournament registrant filtering"
-        description="Filter your tournament registrants based on rating eligibility criteria."
+        description="Filter your tournament registrants by rating."
       />
       {filterBlocked ? (
         <Callout
@@ -74,7 +74,8 @@ export default function FilteringPageClient({
           title="Filtering is temporarily unavailable"
           data-testid="filtering-unavailable"
         >
-          Ratings are currently recalculating, please check back later.
+          Weekly rating maintenance is underway. You can filter registrants
+          again once it finishes.
         </Callout>
       ) : (
         <>

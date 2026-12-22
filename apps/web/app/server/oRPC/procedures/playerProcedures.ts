@@ -162,7 +162,7 @@ export const getPlayerStats = publicProcedure
   .route({
     summary: 'Get player stats',
     description:
-      'Fetch comprehensive player statistics including ratings, match history, and mod usage.\n\n' +
+      "Fetch a player's statistics, including ratings, match history, and mod usage.\n\n" +
       '**Examples:**\n' +
       '- By o!TR ID: `GET /players/123/stats`\n' +
       '- By osu! ID: `GET /players/4504101/stats?keyType=osu`\n' +

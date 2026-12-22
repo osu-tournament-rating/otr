@@ -22,7 +22,7 @@ export const metadata: Metadata = {
     default: 'osu! Tournament Rating',
     template: '%s | o!TR',
   },
-  description: 'The newest osu! tournament statistics platform',
+  description: 'Ratings and statistics for osu! tournament players',
 };
 
 export default async function RootLayout({

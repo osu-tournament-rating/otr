@@ -24,7 +24,7 @@ export const assertOutsideMaintenanceWindow = async (
 
   throw new ORPCError('SERVICE_UNAVAILABLE', {
     status: 503,
-    message: `${subject} are temporarily disabled during the maintenance window (${MAINTENANCE_WINDOW_LABEL}). Please try again shortly.`,
+    message: `${subject} are temporarily disabled during the maintenance window (${MAINTENANCE_WINDOW_LABEL}). Try again after it ends.`,
     data: { code: 'MAINTENANCE_WINDOW' },
   });
 };

@@ -144,10 +144,7 @@ export function VerifyChildrenChoices({
 /** The wording the delete confirmations share, from the old delete dialog. */
 export const DELETE_CASCADE_DESCRIPTION = (
   <>
-    <p>
-      This action will cascade to all children. All associated data will be
-      permanently removed.
-    </p>
+    <p>This permanently deletes it and everything under it.</p>
     <p>This action cannot be undone.</p>
   </>
 );

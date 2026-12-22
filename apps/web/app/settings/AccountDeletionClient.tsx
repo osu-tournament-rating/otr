@@ -42,7 +42,7 @@ export default function AccountDeletionClient() {
       throw error;
     }
 
-    toast.success('Account deleted successfully');
+    toast.success('Account deleted');
 
     await authClient.signOut({
       fetchOptions: {

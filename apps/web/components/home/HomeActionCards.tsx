@@ -46,14 +46,14 @@ export default function HomeActionCards({
 
       <LinkCard
         title="Browse tournaments"
-        description="View the latest and greatest or go back in time"
+        description="View recent and past tournaments"
         icon="trophy"
         href="/tournaments"
       />
 
       <LinkCard
         title="View rankings"
-        description="Find out where you stack up against your friends… and foes"
+        description="See how you rank against other players"
         icon="medal"
         href="/leaderboard"
       />

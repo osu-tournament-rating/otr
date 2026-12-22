@@ -113,7 +113,7 @@ export default function MergeGameDialog({
       );
       setBeatmapMismatch(
         mismatched
-          ? `Game ${formatId(mismatched.id)} features a different beatmap than the parent game.`
+          ? `Game ${formatId(mismatched.id)} has a different beatmap than the parent game.`
           : null
       );
     } catch (err) {
@@ -141,7 +141,7 @@ export default function MergeGameDialog({
         childGameIds: childGames.map((child) => child.id),
       });
 
-      toast.success('Games merged successfully', {
+      toast.success('Games merged', {
         description: `Moved ${formatCountOf(response.movedScoreCount, 'score')} from ${formatCountOf(response.mergedGameCount, 'child game')} into ${gameLabel}`,
       });
       close();

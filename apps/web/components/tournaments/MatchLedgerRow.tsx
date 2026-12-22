@@ -128,9 +128,8 @@ function Notes({ match }: { match: MatchRow }) {
           {notes.map((note, index) => (
             <li key={index}>
               {note.note}
-              <span className="text-muted-foreground">
-                {' '}
-                — {note.adminUsername}
+              <span className="block text-muted-foreground">
+                {note.adminUsername}
               </span>
             </li>
           ))}

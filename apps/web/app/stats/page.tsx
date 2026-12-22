@@ -12,7 +12,7 @@ import { StatsPageHeader } from './StatsPageHeader';
 
 export const metadata: Metadata = {
   title: 'Platform statistics',
-  description: 'View platform-wide statistics and insights for o!TR',
+  description: 'Tournament and rating statistics across all osu! rulesets',
 };
 
 export default async function StatsPage() {

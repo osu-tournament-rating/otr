@@ -28,7 +28,7 @@ export default function FriendsSyncClient({
 
   useEffect(() => {
     if (searchParams.get('friendsSync') === 'complete') {
-      toast.success('Friends list synced successfully');
+      toast.success('Friends list synced');
       window.history.replaceState({}, '', '/settings');
       router.refresh();
     }

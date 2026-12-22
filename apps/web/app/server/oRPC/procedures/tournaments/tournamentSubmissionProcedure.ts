@@ -40,7 +40,7 @@ const isDatabaseError = (error: unknown): error is DatabaseError =>
   'code' in (error as Record<string, unknown>);
 
 const NAME_AND_ABBREVIATION_CONFLICT_MESSAGE =
-  'A tournament with this name and abbreviation already exists. Please double-check before submitting.';
+  'A tournament with this name and abbreviation already exists.';
 
 interface SubmitTournamentContext {
   db: DatabaseClient;
@@ -417,12 +417,12 @@ export const submitTournament = protectedMutationProcedure
     DUPLICATE_TOURNAMENT_DETAILS: {
       status: 409,
       message:
-        'A tournament with the provided details already exists. Please review the submission and try again.',
+        'A tournament with these details already exists. Check the submission and try again.',
     },
     SUBMISSION_FAILED: {
       status: 500,
       message:
-        'Something went wrong while submitting the tournament. Please try again or contact the o!TR team.',
+        'Something went wrong while submitting the tournament. Try again or contact us.',
     },
   })
   .route({

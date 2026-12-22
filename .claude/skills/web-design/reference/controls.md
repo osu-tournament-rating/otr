@@ -401,14 +401,14 @@ import { ConfirmDialog } from '@/components/kit/controls/ConfirmDialog';
   open={deleting}
   onOpenChange={setDeleting}
   title="Delete this tournament?"
-  // "This action will cascade to all children. …" and "This action cannot be undone."
+  // "This permanently deletes it and everything under it." and "This action cannot be undone."
   description={DELETE_CASCADE_DESCRIPTION}
   confirmLabel="Delete tournament"
   pendingLabel="Deleting…"
   errorText="Failed to delete tournament"
   onConfirm={async () => {
     await orpc.tournaments.admin.delete({ id: tournament.id });
-    toast.success('Tournament deleted successfully');
+    toast.success('Tournament deleted');
     router.replace('/tournaments');
   }}
 />;
@@ -452,7 +452,7 @@ import { Form } from '@/components/ui/form';
   <PageHeader
     icon={Upload}
     title="Tournament submission"
-    description="Use this form to submit a new tournament for verification and tracking. Make sure that the tournament has fully concluded first!"
+    description="Submit a tournament for verification after it has ended."
   />
   <Form {...form}>
     <FormPanel onSubmit={form.handleSubmit(submit)} data-testid="tournament-submission-form">

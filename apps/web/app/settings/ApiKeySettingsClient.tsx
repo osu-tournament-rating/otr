@@ -133,12 +133,12 @@ export default function ApiKeySettingsClient({
       setNewKey(metadata);
 
       setPendingName('');
-      toast.success('API key generated successfully');
+      toast.success('API key generated');
     } catch (err) {
       const message =
         err instanceof Error
           ? err.message
-          : 'Failed to generate an API key. Please try again.';
+          : 'Failed to generate an API key. Try again.';
       setError(message);
       toast.error(message);
     } finally {
@@ -259,7 +259,7 @@ export default function ApiKeySettingsClient({
             }
           >
             <p>
-              Save this key now, as it won&apos;t be shown again after you leave
+              Save this key now. You won&apos;t see it again after you leave
               this page.
             </p>
             <code className="mt-1 block font-sans break-all text-foreground">
@@ -356,7 +356,7 @@ export default function ApiKeySettingsClient({
         open={confirmingDelete}
         onOpenChange={setConfirmingDelete}
         title={`Delete "${keyToDelete ? getKeyName(keyToDelete) : FALLBACK_KEY_NAME}"?`}
-        description="This will immediately revoke access for any integration using this key."
+        description="Anything that uses this key will stop working immediately."
         confirmLabel="Delete key"
         pendingLabel="Deleting…"
         errorText="Failed to delete API key. Try again."

@@ -578,7 +578,11 @@ function AdminMenuDemo() {
         title="Reset automated checks?"
         description={
           <>
-            <p>This action will cascade to all children.</p>
+            <p>
+              The checks run again on the tournament and its matches, games and
+              scores. Verified and rejected data stays as it is unless you tick
+              the box below.
+            </p>
             <p>This action cannot be undone.</p>
           </>
         }
@@ -613,8 +617,8 @@ function AdminMenuDemo() {
         description={
           <>
             <p>
-              This action unlinks all beatmaps from the tournament. The beatmaps
-              themselves will not be deleted from the system.
+              This unlinks every beatmap from the tournament. The beatmaps are
+              not deleted.
             </p>
             <p>This action cannot be undone.</p>
           </>
@@ -984,8 +988,7 @@ function ConfirmDialogDemo() {
           title="Continue without beatmaps?"
           description={
             <p>
-              You are submitting a tournament without any beatmap links. This is
-              strongly discouraged.
+              This tournament has no beatmap links. Add the mappool if you can.
             </p>
           }
           confirmLabel="Continue without beatmaps"
@@ -1094,7 +1097,7 @@ function FormLayoutDemo() {
       <PageHeader
         icon={Upload}
         title="Tournament submission"
-        description="Use this form to submit a new tournament for verification and tracking. Make sure that the tournament has fully concluded first!"
+        description="Submit a tournament for verification after it has ended."
         actions={
           <Button asChild variant="outline" icon={ExternalLink}>
             <a

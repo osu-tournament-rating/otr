@@ -2,7 +2,7 @@
   "info": {
     "title": "o!TR API",
     "version": "1.0.0",
-    "description": "osu! Tournament Rating API\n\nInclude your API key via `Authorization: Bearer <key>` or `x-api-key: <key>` when making API calls.\n\n> **API Stability Notice:** The o!TR public API is still evolving and is not considered fully stable. Breaking changes may be introduced at any time without advance notice. Past breaking changes are recorded in the [API changelog](https://docs.otr.stagec.net/changelogs/website-changelog#breaking-api-changes)."
+    "description": "osu! Tournament Rating API\n\nInclude your API key via `Authorization: Bearer <key>` or `x-api-key: <key>` when making API calls.\n\n> **API Stability Notice:** The o!TR public API is not stable yet. Breaking changes can happen at any time without notice. The [API changelog](https://docs.otr.stagec.net/changelogs/website-changelog#breaking-api-changes) lists past breaking changes."
   },
   "tags": [
     {
@@ -4601,7 +4601,7 @@
       "get": {
         "operationId": "players.stats",
         "summary": "Get player stats",
-        "description": "Fetch comprehensive player statistics including ratings, match history, and mod usage.\n\n**Examples:**\n- By o!TR ID: `GET /players/123/stats`\n- By osu! ID: `GET /players/4504101/stats?keyType=osu`\n- By username: `GET /players/Stage/stats?keyType=username`",
+        "description": "Fetch a player's statistics, including ratings, match history, and mod usage.\n\n**Examples:**\n- By o!TR ID: `GET /players/123/stats`\n- By osu! ID: `GET /players/4504101/stats?keyType=osu`\n- By username: `GET /players/Stage/stats?keyType=username`",
         "tags": ["public"],
         "parameters": [
           {
@@ -6079,7 +6079,7 @@
                                 "ruleset": {
                                   "enum": [0, 1, 2, 3, 4, 5],
                                   "type": "integer",
-                                  "description": "The dominant cohort's games.ruleset, which can disagree with beatmap.ruleset — mania maps stored as ManiaOther are routinely played as 4K."
+                                  "description": "The dominant cohort's games.ruleset, which can disagree with beatmap.ruleset. For example, mania maps stored as ManiaOther are often played as 4K."
                                 },
                                 "teamSize": {
                                   "type": "integer",
@@ -6404,7 +6404,7 @@
       "get": {
         "operationId": "audit.timeline",
         "summary": "Get audit timeline for a specific entity",
-        "description": "Returns the full audit history and admin notes for a single entity, sorted in reverse chronological order.\n\n**Entity types** (`entityType` parameter):\n- `0` — Tournament\n- `1` — Match\n- `2` — Game\n- `3` — Score\n\nEach timeline item is either an `audit` entry (a recorded change) or a `note` (an admin comment).\nAudit entries that were part of a bulk cascade operation include a `cascadeContext` object describing\nthe top-level entity that triggered the change and a human-readable child summary (e.g. \"also affected 85 of 118 matches\").\n\nCreations were not audited before October 2025. For a tournament with no audit entry for its creation,\n`unauditedSubmission` carries its submission time and submitter from the tournament itself; otherwise it is null.\n\n**Pagination** — offset-based with `page` and `pageSize` parameters.\nThe response includes `page`, `pageSize`, `pages` (total page count), and `total` (total item count).\n\n**Examples**\n```\nGET /audit/timeline?entityType=0&entityId=42\nGET /audit/timeline?entityType=1&entityId=100&pageSize=25\nGET /audit/timeline?entityType=0&entityId=42&page=2&pageSize=50\n```",
+        "description": "Returns the full audit history and admin notes for a single entity, newest first.\n\n**Entity types** (`entityType` parameter):\n- `0`: Tournament\n- `1`: Match\n- `2`: Game\n- `3`: Score\n\nEach timeline item is either an `audit` entry (a recorded change) or a `note` (an admin comment).\nAudit entries that were part of a bulk cascade operation include a `cascadeContext` object describing\nthe top-level entity that triggered the change and a human-readable child summary (e.g. \"also affected 85 of 118 matches\").\n\nCreations were not audited before October 2025. For a tournament with no audit entry for its creation,\n`unauditedSubmission` carries its submission time and submitter from the tournament itself; otherwise it is null.\n\n**Pagination** is offset-based. Use the `page` and `pageSize` parameters.\nThe response includes `page`, `pageSize`, `pages` (total page count), and `total` (total item count).\n\n**Examples**\n```\nGET /audit/timeline?entityType=0&entityId=42\nGET /audit/timeline?entityType=1&entityId=100&pageSize=25\nGET /audit/timeline?entityType=0&entityId=42&page=2&pageSize=50\n```",
         "tags": ["public"],
         "parameters": [
           {
@@ -6465,8 +6465,8 @@
     "/audit/descendants": {
       "get": {
         "operationId": "audit.descendants",
-        "summary": "Get audit history for an entity’s children",
-        "description": "Returns the audit entries recorded against every descendant of a given type, newest first.\nUse it to see what a tournament rejection did to its matches, games and scores.\n\n`descendantType` must sit below `entityType` in the hierarchy\n(tournament → match → game → score).\n\nEach item carries the descendant it belongs to, plus the intermediate entities between it\nand the requested entity, so the result can be linked back to each child’s own audit page.\n\nMatches deleted from a tournament keep their history under it, ending with the deletion.\nGames and scores are listed only while they still exist.\n\n**Pagination** — offset-based with `page` and `pageSize`.\n`total` stops counting at 5000; `totalCapped` marks it as a lower bound.\n\n**Examples**\n```\nGET /audit/descendants?entityType=0&entityId=42&descendantType=1\nGET /audit/descendants?entityType=0&entityId=42&descendantType=3&page=2\n```",
+        "summary": "Get audit history for an entity's children",
+        "description": "Returns the audit entries recorded against every descendant of a given type, newest first.\nUse it to see what a tournament rejection did to its matches, games and scores.\n\n`descendantType` must sit below `entityType` in the hierarchy\n(tournament → match → game → score).\n\nEach item carries the descendant it belongs to, plus the intermediate entities between it\nand the requested entity, so the result can be linked back to each child's own audit page.\n\nMatches deleted from a tournament keep their history under it, ending with the deletion.\nGames and scores are listed only while they still exist.\n\n**Pagination** is offset-based. Use the `page` and `pageSize` parameters.\n`total` stops counting at 5000; `totalCapped` marks it as a lower bound.\n\n**Examples**\n```\nGET /audit/descendants?entityType=0&entityId=42&descendantType=1\nGET /audit/descendants?entityType=0&entityId=42&descendantType=3&page=2\n```",
         "tags": ["public"],
         "parameters": [
           {
@@ -6535,7 +6535,7 @@
     "/audit/descendant-counts": {
       "get": {
         "operationId": "audit.descendantCounts",
-        "summary": "Count audit entries recorded against an entity’s children",
+        "summary": "Count audit entries recorded against an entity's children",
         "description": "Returns how many audit entries exist for each level below an entity: matches, games and scores\nfor a tournament; games and scores for a match; scores for a game.\n\nCounting stops at 5000 entries per level. When the cap is reached, `capped` is true\nand `count` is a lower bound.\n\n**Example**\n```\nGET /audit/descendant-counts?entityType=0&entityId=42\n```",
         "tags": ["public"],
         "parameters": [

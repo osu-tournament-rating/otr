@@ -57,7 +57,7 @@ export function LoadMore({
       : null
     : shownCount !== undefined
       ? `Showing all ${formatCount(shownCount)}`
-      : 'You’ve reached the end';
+      : "You've reached the end";
 
   return (
     <div

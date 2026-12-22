@@ -1113,7 +1113,7 @@ export default function FeedbackSection() {
             icon={ShieldAlert}
             tone="destructive"
             title="Account suspended"
-            description="Your osu! Tournament Rating account has been temporarily disabled. If you believe this is an error, please contact the administrators."
+            description="Your account has been temporarily disabled. If you think this is a mistake, contact the administrators."
             className="min-h-0 py-10"
           >
             <p className="text-muted-foreground">
@@ -1179,8 +1179,8 @@ export default function FeedbackSection() {
               </Button>
             }
           >
-            Permanently delete your account and remove your data from o!TR. Your
-            player profile will remain public.
+            Permanently delete your account and your data. Your player profile
+            will remain public.
           </Callout>
           {/* The filter tool's forum post text: hosts paste this exact
               format, so it keeps its ISO time. */}
@@ -1247,7 +1247,8 @@ export default function FeedbackSection() {
               icon={Clock}
               title="Filtering is temporarily unavailable"
             >
-              Ratings are currently recalculating, please check back later.
+              Weekly rating maintenance is underway. You can filter registrants
+              again once it finishes.
             </Callout>
           </div>
         </div>

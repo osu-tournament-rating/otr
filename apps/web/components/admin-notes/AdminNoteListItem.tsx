@@ -49,7 +49,7 @@ export default function AdminNoteListItem({
     setSaving(true);
     try {
       await noteMutations.update(note.id, draft);
-      toast.success('Note updated successfully');
+      toast.success('Note updated');
       setEditing(false);
       router.refresh();
     } catch {
@@ -133,7 +133,7 @@ export default function AdminNoteListItem({
           onConfirm={async () => {
             if (!noteMutations) return;
             await noteMutations.delete(note.id);
-            toast.success('Note deleted successfully');
+            toast.success('Note deleted');
             router.refresh();
           }}
         />

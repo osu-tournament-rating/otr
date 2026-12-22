@@ -290,7 +290,7 @@ export default function MatchHero({
             errorText="Failed to delete match"
             onConfirm={async () => {
               await orpc.matches.admin.delete({ id: match.id });
-              toast.success('Match deleted successfully');
+              toast.success('Match deleted');
               router.replace(
                 match.tournament?.id
                   ? `/tournaments/${match.tournament.id}`
