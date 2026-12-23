@@ -151,3 +151,46 @@ describe.each([
     ]);
   });
 });
+
+describe.each([
+  ['input schema', TournamentSubmissionInputSchema],
+  ['form schema', tournamentSubmissionFormSchema],
+] as const)('%s 1v1 team size', (_, schema) => {
+  const duel = { ...submission([1], []), lobbySize: 1 };
+
+  test('requires a team size only for 1v1', () => {
+    expect(issueMessages(schema.safeParse(duel), 'maxRosterSize')).toEqual([
+      'Team size is required',
+    ]);
+    expect(schema.safeParse(submission([1], [])).success).toBe(true);
+  });
+
+  test('keeps team sizes from one through three', () => {
+    for (const maxRosterSize of [1, 2, 3]) {
+      expect(schema.parse({ ...duel, maxRosterSize }).maxRosterSize).toBe(
+        maxRosterSize
+      );
+    }
+  });
+
+  test('limits 1v1 teams to three players', () => {
+    expect(
+      issueMessages(
+        schema.safeParse({ ...duel, maxRosterSize: 4 }),
+        'maxRosterSize'
+      )
+    ).toEqual(['Team size cannot exceed 3 for 1v1 tournaments']);
+    expect(
+      schema.safeParse({ ...submission([1], []), maxRosterSize: 4 }).success
+    ).toBe(true);
+  });
+
+  test.each([0, -1, 1.5])(
+    'rejects an invalid team size of %d',
+    (maxRosterSize) => {
+      expect(
+        issuePaths(schema.safeParse({ ...duel, maxRosterSize }))
+      ).toContain('maxRosterSize');
+    }
+  );
+});

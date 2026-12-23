@@ -11,10 +11,14 @@ import {
   RANK_RESTRICTION_REQUIRED_MESSAGE,
   RANK_RESTRICTION_WHOLE_NUMBER_MESSAGE,
   RULESET_REQUIRED_MESSAGE,
+  TEAM_SIZE_MINIMUM_MESSAGE,
+  TEAM_SIZE_REQUIRED_MESSAGE,
+  TEAM_SIZE_WHOLE_NUMBER_MESSAGE,
   TOURNAMENT_ABBREVIATION_REQUIRED_MESSAGE,
   TOURNAMENT_NAME_REQUIRED_MESSAGE,
   maxBeatmapIdsMessage,
   maxMatchIdsMessage,
+  maxTeamSizeMessage,
 } from './tournamentMessages';
 
 const getEnumNumericValues = (enumObject: Record<string, unknown>): number[] =>
@@ -56,12 +60,42 @@ const forumUrlSchema = z
   .transform((value) => value.split('?')[0]);
 
 export const MAX_SUBMISSION_IDS = 1000;
+export const MAX_1V1_TEAM_SIZE = 3;
 
 const matchIdSchema = z.number().int().positive();
 const beatmapIdSchema = z.number().int().positive().max(20_000_000);
 
 const MAX_MATCH_IDS_MESSAGE = maxMatchIdsMessage(MAX_SUBMISSION_IDS);
 const MAX_BEATMAP_IDS_MESSAGE = maxBeatmapIdsMessage(MAX_SUBMISSION_IDS);
+
+// Validate these together so an error in another field cannot hide the team size error.
+const submissionSizes = z
+  .object({
+    lobbySize: z
+      .number({ error: requiredMessage(LOBBY_SIZE_REQUIRED_MESSAGE) })
+      .int()
+      .min(1, LOBBY_SIZE_MINIMUM_MESSAGE)
+      .max(8, LOBBY_SIZE_MAXIMUM_MESSAGE),
+    maxRosterSize: z
+      .number({ error: TEAM_SIZE_WHOLE_NUMBER_MESSAGE })
+      .int(TEAM_SIZE_WHOLE_NUMBER_MESSAGE)
+      .min(1, TEAM_SIZE_MINIMUM_MESSAGE)
+      .optional(),
+  })
+  .superRefine(({ lobbySize, maxRosterSize }, ctx) => {
+    if (lobbySize !== 1) return;
+
+    if (maxRosterSize === undefined || maxRosterSize > MAX_1V1_TEAM_SIZE) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['maxRosterSize'],
+        message:
+          maxRosterSize === undefined
+            ? TEAM_SIZE_REQUIRED_MESSAGE
+            : maxTeamSizeMessage(MAX_1V1_TEAM_SIZE),
+      });
+    }
+  });
 
 const baseSubmissionSchema = z.object({
   name: z.string().min(1, TOURNAMENT_NAME_REQUIRED_MESSAGE),
@@ -79,11 +113,6 @@ const baseSubmissionSchema = z.object({
     })
     .int(RANK_RESTRICTION_WHOLE_NUMBER_MESSAGE)
     .min(1, RANK_RESTRICTION_MINIMUM_MESSAGE),
-  lobbySize: z
-    .number({ error: requiredMessage(LOBBY_SIZE_REQUIRED_MESSAGE) })
-    .int()
-    .min(1, LOBBY_SIZE_MINIMUM_MESSAGE)
-    .max(8, LOBBY_SIZE_MAXIMUM_MESSAGE),
   rejectionReason: createBitwiseEnumSchema(TournamentRejectionReason).default(
     TournamentRejectionReason.None
   ),
@@ -98,8 +127,8 @@ const baseSubmissionSchema = z.object({
     .default([]),
 });
 
-export const TournamentSubmissionInputSchema = baseSubmissionSchema.check(
-  (ctx) => {
+export const TournamentSubmissionInputSchema = baseSubmissionSchema
+  .check((ctx) => {
     const {
       value: { ids, beatmapIds },
       issues,
@@ -122,8 +151,8 @@ export const TournamentSubmissionInputSchema = baseSubmissionSchema.check(
         input: beatmapIds,
       });
     }
-  }
-);
+  })
+  .and(submissionSizes);
 
 export type TournamentSubmissionInput = z.infer<
   typeof TournamentSubmissionInputSchema
@@ -227,7 +256,8 @@ export const tournamentSubmissionFormSchema = baseSubmissionSchema
         input: beatmapIds,
       });
     }
-  });
+  })
+  .and(submissionSizes);
 
 export type TournamentSubmissionFormValues = z.infer<
   typeof tournamentSubmissionFormSchema

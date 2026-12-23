@@ -34,7 +34,9 @@ In order for a tournament to be accepted into the o!TR system for rating calcula
     1. Mild gimmicks, such as unusual skillset pooling or pick/ban strategy, are generally acceptable. More unconventional formats may be judged by taking other factors into account (e.g. skill range and unconventional win conditions or mods, as listed above) to see whether the tournament strays too far from a typical environment.
 1. Feature no asynchronous matches.
     1. Exceptions may be made if there are a very small fraction of such matches present; those matches will always be rejected.
-1. Have discernible team compositions from match links alone [^4].
+1. Have discernible team compositions from match links alone[^4].
+    - For 1v1 tournaments, o!TR accepts [Head-to-head](https://osu.ppy.sh/wiki/en/Client/Interface/Multiplayer#team-mode-gameplay) and Team Vs games, including a mix of both in the same match.
+    - On a trial basis, o!TR accepts 1v1 tournaments with fixed rosters of up to **3 players per team**, including substitutes. Only one player per team competes in each game.
 
 > [!example]
 >
@@ -58,6 +60,7 @@ When submitting a tournament, follow these steps:
 1. Gather all beatmap IDs pooled in the tournament, including qualifiers and group stages[^2].
     - Note that the _beatmap_ ID, rather than the _beatmapset_ ID, must be provided. For example, enter `75` rather than `1` for [this beatmap](https://osu.ppy.sh/beatmapsets/1#osu/75).
 1. Enter the above data along with requested general tournament information on the [website submission form](https://otr.stagec.net/tournaments/submit).
+    - For 1v1 tournaments, **Team size** is the maximum number of players the rules allow per team. If each team can have one player and two substitutes, select **1v1** for **Lobby size** and enter **3** for **Team size**.
 
 Additionally, keep the following in mind for tiered tournaments or tournaments that feature multiple divisions:
 
@@ -108,4 +111,4 @@ Invalid data, such as warmups, show matches, or any other data that should not b
 [^1]: This restriction exists in order to avoid "farming" rating from isolated pockets of newer tournament players, keeping in mind that most players below this rank range rarely play in subsequent tournaments.
 [^2]: This data is used during the [[Automated Checks|automated checks]] process to flag warmups and generate additional tournament statistics.
 [^3]: While free-for-all tournaments (e.g. 1v1v1v1) maintain a constant lobby size and do not cause issues with the rating algorithm itself, the presence of multiple opposing teams does not fit into the current framework for win-loss records, teammate/opponent statistics, and so on. The question of adding support for more complex rosters is still an open point of discussion.
-[^4]: In a 1v1 match played in the [Head-to-head mode](https://osu.ppy.sh/wiki/en/Client/Interface/Multiplayer#team-mode-gameplay), o!TR can identify two opponents from their scores. For fixed rosters with substitutes, [[Automated Checks#Head-to-head opponents|opponent relationships]] from the tournament's matches can establish which players were teammates. Tournaments with indiscernible team compositions remain ineligible.
+[^4]: In a head-to-head game, o!TR can identify two opponents from their scores. For fixed rosters with substitutes, [[Automated Checks#Head-to-head opponents|opponent relationships]] from the tournament's matches can establish which players were teammates. Tournaments with indiscernible team compositions remain ineligible.
