@@ -30,6 +30,13 @@ export const LOBBY_SIZE_REQUIRED_MESSAGE = 'Lobby size is required';
 export const LOBBY_SIZE_MINIMUM_MESSAGE = 'Lobby size must be at least 1';
 export const LOBBY_SIZE_MAXIMUM_MESSAGE = 'Lobby size cannot exceed 8';
 
+export const TEAM_SIZE_REQUIRED_MESSAGE = 'Team size is required';
+export const TEAM_SIZE_WHOLE_NUMBER_MESSAGE =
+  'Team size must be a whole number';
+export const TEAM_SIZE_MINIMUM_MESSAGE = 'Team size must be at least 1';
+export const maxTeamSizeMessage = (max: number) =>
+  `Team size cannot exceed ${max} for 1v1 tournaments`;
+
 /** `Matches cannot exceed 1,000`. */
 export const maxMatchIdsMessage = (max: number) =>
   `Matches cannot exceed ${formatCount(max)}`;

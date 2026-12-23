@@ -34,7 +34,9 @@ In order for a tournament to be accepted into the o!TR system for rating calcula
     1. Mild gimmicks, such as unusual skillset pooling or pick/ban strategy, are generally acceptable. More unconventional formats may be judged by taking other factors into account (e.g. skill range and unconventional win conditions or mods, as listed above) to see whether the tournament strays too far from a typical environment.
 1. Feature no asynchronous matches.
     1. Exceptions may be made if there are a very small fraction of such matches present; those matches will always be rejected.
-1. Have discernible team compositions from match links alone [^4].
+1. Have discernible team compositions from match links alone[^4].
+    - For 1v1 tournaments, o!TR accepts [Head-to-head](https://osu.ppy.sh/wiki/en/Client/Interface/Multiplayer#team-mode-gameplay) and Team Vs formats.
+    - On a trial basis, o!TR accepts 1v1 tournaments with fixed rosters of up to **3 players per team**.
 
 > [!example]
 >
@@ -108,4 +110,4 @@ Invalid data, such as warmups, show matches, or any other data that should not b
 [^1]: This restriction exists in order to avoid "farming" rating from isolated pockets of newer tournament players, keeping in mind that most players below this rank range rarely play in subsequent tournaments.
 [^2]: This data is used during the [[Automated Checks|automated checks]] process to flag warmups and generate additional tournament statistics.
 [^3]: While free-for-all tournaments (e.g. 1v1v1v1) maintain a constant lobby size and do not cause issues with the rating algorithm itself, the presence of multiple opposing teams does not fit into the current framework for win-loss records, teammate/opponent statistics, and so on. The question of adding support for more complex rosters is still an open point of discussion.
-[^4]: In a 1v1 match played in the [Head-to-head mode](https://osu.ppy.sh/wiki/en/Client/Interface/Multiplayer#team-mode-gameplay), o!TR can identify two opponents from their scores. For fixed rosters with substitutes, [[Automated Checks#Head-to-head opponents|opponent relationships]] from the tournament's matches can establish which players were teammates. Tournaments with indiscernible team compositions remain ineligible.
+[^4]: o!TR automatically reconstructs rosters from [[Automated Checks#Head-to-head opponents|opponent relationships]] in eligible games. Tournaments with indiscernible team compositions remain ineligible.

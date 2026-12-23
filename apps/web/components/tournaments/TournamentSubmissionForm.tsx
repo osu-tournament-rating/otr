@@ -39,6 +39,7 @@ import { useFormDraft } from '@/lib/hooks/useFormDraft';
 import { useSession } from '@/lib/hooks/useSession';
 import { orpc } from '@/lib/orpc/orpc';
 import {
+  MAX_1V1_TEAM_SIZE,
   tournamentSubmissionFormSchema,
   type TournamentSubmissionFormValues,
 } from '@/lib/orpc/schema/tournamentSubmission';
@@ -50,6 +51,7 @@ const DEFAULT_VALUES: Partial<TournamentSubmissionFormValues> = {
   ruleset: undefined,
   rankRangeLowerBound: undefined,
   lobbySize: undefined,
+  maxRosterSize: undefined,
   rejectionReason: TournamentRejectionReason.None,
   isLazer: false,
   ids: [],
@@ -78,6 +80,7 @@ export default function TournamentSubmissionForm() {
   });
   useFormDraft(form, 'tournament-submission', DEFAULT_VALUES);
   const isLazer = form.watch('isLazer');
+  const is1v1 = form.watch('lobbySize') === 1;
 
   const [rejectOnSubmit, setRejectOnSubmit] = useState(false);
   const [showBeatmapWarning, setShowBeatmapWarning] = useState(false);
@@ -239,7 +242,7 @@ export default function TournamentSubmissionForm() {
             )}
           />
 
-          <FormGrid columns={3}>
+          <FormGrid columns={is1v1 ? 2 : 3}>
             <FormField
               control={form.control}
               name="ruleset"
@@ -268,7 +271,11 @@ export default function TournamentSubmissionForm() {
                 <FormItem>
                   <FormFieldLabel>Lobby size</FormFieldLabel>
                   <Select
-                    onValueChange={(value) => field.onChange(Number(value))}
+                    onValueChange={(value) => {
+                      if (is1v1 && value !== '1')
+                        form.resetField('maxRosterSize');
+                      field.onChange(Number(value));
+                    }}
                     value={field.value?.toString() ?? ''}
                   >
                     <FormControl>
@@ -282,6 +289,39 @@ export default function TournamentSubmissionForm() {
                 </FormItem>
               )}
             />
+            {is1v1 && (
+              <FormField
+                control={form.control}
+                name="maxRosterSize"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormFieldLabel info="Maximum roster size allowed by the tournament rules">
+                      Team size
+                    </FormFieldLabel>
+                    <FormControl>
+                      <Input
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={MAX_1V1_TEAM_SIZE}
+                        step={1}
+                        placeholder={`1–${MAX_1V1_TEAM_SIZE}`}
+                        {...field}
+                        value={field.value ?? ''}
+                        onChange={(event) =>
+                          field.onChange(
+                            event.target.value === ''
+                              ? undefined
+                              : event.target.valueAsNumber
+                          )
+                        }
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
             <FormField
               control={form.control}
               name="rankRangeLowerBound"
