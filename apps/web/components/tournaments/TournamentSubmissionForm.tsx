@@ -295,7 +295,7 @@ export default function TournamentSubmissionForm() {
                 name="maxRosterSize"
                 render={({ field }) => (
                   <FormItem>
-                    <FormFieldLabel info="Maximum players per team, including substitutes">
+                    <FormFieldLabel info="Maximum roster size allowed by the tournament rules">
                       Team size
                     </FormFieldLabel>
                     <FormControl>
