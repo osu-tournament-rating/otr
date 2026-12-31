@@ -47,6 +47,11 @@ export const TournamentListRequestSchema = z.object({
   descending: z.boolean().optional(),
 });
 
+export const TournamentListPageRequestSchema =
+  TournamentListRequestSchema.extend({
+    isLazer: z.boolean().optional(),
+  });
+
 export const TournamentListItemSchema = tournamentSelectSchema
   .pick({
     id: true,
@@ -352,6 +357,9 @@ export type TournamentRefetchBeatmapDataResponse = z.infer<
 >;
 export type { VerificationStatusValue };
 
+export type TournamentListPageRequest = z.infer<
+  typeof TournamentListPageRequestSchema
+>;
 export type TournamentListRequest = z.infer<typeof TournamentListRequestSchema>;
 export type TournamentListItem = z.infer<typeof TournamentListItemSchema>;
 export type TournamentListPageResponse = z.infer<

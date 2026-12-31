@@ -12,6 +12,7 @@ import {
   booleanParam,
   dayRangeParam,
   defineListParams,
+  enumParam,
   flagsParam,
   flagsToMask,
   listStateHref,
@@ -27,7 +28,7 @@ import {
 } from '@/lib/kit/lists/params';
 import type { SortState } from '@/lib/kit/lists/sort';
 import { VERIFICATION_STATUS_ORDER } from '@/lib/kit/status/verification';
-import type { TournamentListRequest } from '@/lib/orpc/schema/tournament';
+import type { TournamentListPageRequest } from '@/lib/orpc/schema/tournament';
 
 export const TOURNAMENT_LIST_PATH = '/tournaments';
 
@@ -76,6 +77,8 @@ export const DEFAULT_TOURNAMENT_SORT: SortState<TournamentSortKey> = {
   direction: 'desc',
 };
 
+export const TOURNAMENT_CLIENTS = ['lazer', 'stable'] as const;
+
 /** Lobby sizes a tournament can have, 1v1 to 8v8. */
 export const LOBBY_SIZES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 export type LobbySize = (typeof LOBBY_SIZES)[number];
@@ -111,6 +114,7 @@ export const TOURNAMENT_LIST_PARAMS = defineListParams({
   ),
   ruleset: arrayParam(RATED_RULESETS, { role: 'scope', allValue: 'all' }),
   status: arrayParam(VERIFICATION_STATUS_ORDER),
+  client: enumParam(TOURNAMENT_CLIENTS),
   lobbySize: arrayParam(LOBBY_SIZES),
   reason: flagsParam(TOURNAMENT_REJECTION_REASONS, { key: 'rejectionReason' }),
   rank: rangeParam({
@@ -179,7 +183,7 @@ export function resolveTournamentRulesets(
 export function toTournamentListRequest(
   state: TournamentListState,
   defaultRulesets: readonly Ruleset[]
-): TournamentListRequest {
+): TournamentListPageRequest {
   const reasonMask = flagsToMask(state.reason);
   const rulesets = resolveTournamentRulesets(state, defaultRulesets);
   const sort = resolveTournamentSort(state);
@@ -190,6 +194,7 @@ export function toTournamentListRequest(
     searchQuery: state.q || undefined,
     rulesets: rulesets.length > 0 ? [...rulesets] : undefined,
     verificationStatus: state.status.length > 0 ? [...state.status] : undefined,
+    isLazer: state.client === undefined ? undefined : state.client === 'lazer',
     lobbySize: state.lobbySize.length > 0 ? [...state.lobbySize] : undefined,
     rejectionReason: reasonMask > 0 ? reasonMask : undefined,
     minRankRange: state.rank.min,

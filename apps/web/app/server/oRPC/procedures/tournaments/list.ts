@@ -4,6 +4,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import * as schema from '@otr/core/db/schema';
 import {
   TournamentListItemSchema,
+  type TournamentListPageRequest,
   type TournamentListRequest,
 } from '@/lib/orpc/schema/tournament';
 import type { DatabaseClient } from '@/lib/db';
@@ -32,7 +33,7 @@ export function resolveTournamentListPaging(input: TournamentListRequest) {
 }
 
 /** The filters and order the plain and the paged tournament lists share. */
-export function buildTournamentListQuery(input: TournamentListRequest) {
+export function buildTournamentListQuery(input: TournamentListPageRequest) {
   const filters: SQL<unknown>[] = [];
   let searchTerm: string | undefined;
 
@@ -68,6 +69,10 @@ export function buildTournamentListQuery(input: TournamentListRequest) {
 
   if (input.verifiedBy !== undefined) {
     filters.push(eq(schema.tournaments.verifiedByUserId, input.verifiedBy));
+  }
+
+  if (input.isLazer !== undefined) {
+    filters.push(eq(schema.tournaments.isLazer, input.isLazer));
   }
 
   if (input.lobbySize && input.lobbySize.length > 0) {
