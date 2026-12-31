@@ -164,19 +164,24 @@ const createRoomEvents = (requiredMods: ModInput[]) => ({
     starts_at: '2025-10-04T12:00:00Z',
     ends_at: '2025-10-04T13:00:00Z',
   },
+  first_event_id: 1,
+  last_event_id: 3,
   users: [],
   events: [
     {
+      id: 1,
       event_type: 'game_started',
       playlist_item_id: 3,
       created_at: '2025-10-04T12:05:00Z',
     },
     {
+      id: 2,
       event_type: 'game_completed',
       playlist_item_id: 3,
       created_at: '2025-10-04T12:09:00Z',
     },
     {
+      id: 3,
       event_type: 'room_disbanded',
       playlist_item_id: null,
       created_at: '2025-10-04T13:00:00Z',

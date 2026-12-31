@@ -4,7 +4,11 @@ import type { API, Multiplayer } from 'osu-api-v2-js';
 
 import { ensureBeatmapPlaceholder } from '../beatmap-store';
 import { TournamentDataCompletionService } from './tournament-data-completion-service';
-import { withApiErrorHandling, withApiMetrics } from '../api-helpers';
+import {
+  type ApiCallResult,
+  withApiErrorHandling,
+  withApiMetrics,
+} from '../api-helpers';
 import {
   calculateScoreWithMods,
   convertModsToFlags,
@@ -38,6 +42,8 @@ import {
   mergeMatchesInto,
 } from '@otr/core/db/match-merge';
 import { coerceNumericEnumValue } from '@otr/core';
+
+type RoomPage = Awaited<ReturnType<API['getRoomEvents']>>;
 
 interface RoomFetchServiceOptions {
   db: DatabaseClient;
@@ -92,11 +98,7 @@ export class RoomFetchService {
       .set({ dataFetchStatus: DataFetchStatus.Fetching, updated: nowIso })
       .where(eq(schema.matches.id, matchRow.id));
 
-    const roomResult = await this.rateLimiter.schedule(() =>
-      withApiMetrics('getRoomEvents', () =>
-        withApiErrorHandling(() => this.api.getRoomEvents(roomId))
-      )
-    );
+    const roomResult = await this.fetchRoomEvents(roomId);
 
     if (roomResult.status === 'unauthorized') {
       this.logger.error('Unauthorized fetching room - check API credentials', {
@@ -446,6 +448,72 @@ export class RoomFetchService {
       DataFetchStatus.Fetched
     );
     return true;
+  }
+
+  private async fetchRoomEvents(
+    roomId: number
+  ): Promise<ApiCallResult<RoomPage>> {
+    // osu-api-v2-js exposes no query parameters on getRoomEvents. Use the
+    // same client and endpoint with osu!'s exclusive before cursor.
+    const fetchPage = (before?: number) =>
+      this.rateLimiter.schedule(() =>
+        withApiMetrics('getRoomEvents', () =>
+          withApiErrorHandling<RoomPage>(() =>
+            before === undefined
+              ? this.api.getRoomEvents(roomId)
+              : this.api.request('get', ['rooms', roomId, 'events'], { before })
+          )
+        )
+      );
+
+    const initial = await fetchPage();
+    if (initial.status !== 'success') return initial;
+
+    const latest = initial.data;
+    // The default page ends at the newest event. Leave unfinished rooms
+    // to the caller without walking their history.
+    if (!latest.events?.some((e) => e.event_type === 'room_disbanded'))
+      return initial;
+
+    if (!latest.events.some((event) => event.id === latest.last_event_id)) {
+      throw new Error('Incomplete room event pagination');
+    }
+
+    const events = new Map<number, Multiplayer.Room.Event>();
+    const items = new Map<
+      number,
+      Multiplayer.Room.PlaylistItem.WithDetailsScores
+    >();
+    const users = new Map<number, RoomPage['users'][number]>();
+    let page = latest;
+    let before = Infinity;
+    while (true) {
+      const oldest = Math.min(...page.events.map((event) => event.id));
+      // A partial history must never reach the refetch comparison.
+      if (!(oldest >= latest.first_event_id && oldest < before)) {
+        throw new Error('Incomplete room event pagination');
+      }
+      for (const event of page.events) events.set(event.id, event);
+      // A game spanning pages includes its item and scores on both.
+      for (const item of page.playlist_items) items.set(item.id, item);
+      for (const user of page.users) users.set(user.id, user);
+      if (oldest === latest.first_event_id) break;
+
+      before = oldest;
+      const older = await fetchPage(before);
+      if (older.status !== 'success') return older;
+      page = older.data;
+    }
+
+    return {
+      status: 'success',
+      data: {
+        ...latest,
+        events: [...events.values()].sort((a, b) => a.id - b.id),
+        playlist_items: [...items.values()],
+        users: [...users.values()],
+      },
+    };
   }
 
   private async processRoomScores(
