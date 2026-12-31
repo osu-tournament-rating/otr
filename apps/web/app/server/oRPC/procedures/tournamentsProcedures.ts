@@ -4,6 +4,7 @@ import { count, eq } from 'drizzle-orm';
 import * as schema from '@otr/core/db/schema';
 import {
   TournamentDetailSchema,
+  TournamentListPageRequestSchema,
   TournamentListPageResponseSchema,
   TournamentListRequestSchema,
   TournamentListResponseSchema,
@@ -60,12 +61,11 @@ export const listTournaments = publicProcedure
   });
 
 /**
- * The site's numbered tournament list: the same filters, sort and pages as
- * `listTournaments`, plus the total the filters match. Not in the public API,
- * whose list response stays a bare array.
+ * The site's numbered list adds a client filter and a total count to
+ * `listTournaments`. The public API still returns a bare array.
  */
 export const listTournamentsPage = publicProcedure
-  .input(TournamentListRequestSchema)
+  .input(TournamentListPageRequestSchema)
   .use(withSearchRateLimit, (input) => input.searchQuery)
   .output(TournamentListPageResponseSchema)
   .route({

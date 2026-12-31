@@ -3,6 +3,7 @@
 import type { Ruleset } from '@otr/core/osu';
 
 import {
+  TOURNAMENT_CLIENTS,
   TOURNAMENT_LIST_PARAMS,
   TOURNAMENT_REJECTION_REASONS,
   LOBBY_SIZES,
@@ -14,9 +15,11 @@ import {
   ActiveFilterChips,
   type ActiveFilter,
 } from '@/components/kit/lists/ActiveFilterChips';
+import { ChoiceChip } from '@/components/kit/lists/ChoiceChip';
 import { DayRangeFilter } from '@/components/kit/lists/DayRangeFilter';
 import {
   ChoiceFilter,
+  FilterField,
   FilterPanel,
   SwitchFilter,
 } from '@/components/kit/lists/FilterPanel';
@@ -74,6 +77,11 @@ function getActiveFilters(
         state.status.map(getVerificationStatusName)
       ),
       onRemove: () => update({ status: [] }),
+    },
+    {
+      key: 'client',
+      label: state.client ? `Client: ${state.client}` : '',
+      onRemove: () => update({ client: undefined }),
     },
     {
       key: 'lobbySize',
@@ -177,6 +185,23 @@ export default function TournamentListToolbar({
             value={state.status}
             onValueChange={(status) => setState({ status })}
           />
+          <FilterField label="Client">
+            <div className="flex flex-wrap gap-1.5">
+              {TOURNAMENT_CLIENTS.map((client) => (
+                <ChoiceChip
+                  key={client}
+                  selected={state.client === client}
+                  onClick={() =>
+                    setState({
+                      client: state.client === client ? undefined : client,
+                    })
+                  }
+                >
+                  {client}
+                </ChoiceChip>
+              ))}
+            </div>
+          </FilterField>
           <ChoiceFilter
             label="Lobby size"
             options={LOBBY_SIZE_OPTIONS}
