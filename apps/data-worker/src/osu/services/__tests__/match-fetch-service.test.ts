@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { and, eq, inArray, like, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
-import type { API } from 'osu-api-v2-js';
+import { API } from 'osu-api-v2-js';
 
 import { mergeGameScoresInto } from '@otr/core/db/match-merge';
 import { dbSchema, withAdminEdit, withAuditUserId } from '@otr/core/db';
@@ -71,6 +71,8 @@ const fetchedMatchResponse = {
 
 /** osu!'s response for the fetched lazer room, with the same two games. */
 const fetchedRoomResponse = {
+  first_event_id: 1,
+  last_event_id: 3,
   room: {
     id: FETCHED_OSU_ID,
     name: `${NAME_PREFIX}room from osu!`,
@@ -1042,6 +1044,105 @@ describe.skipIf(!url)('MatchFetchService fetching a stable match', () => {
     ).toHaveLength(2);
   });
 
+  // The middle game starts and ends on different pages. osu! includes
+  // its playlist item on both, and only the oldest page has the first player.
+  const pagedRoom = async (failure?: 'stalled' | 'truncated' | 'missing') => {
+    await db
+      .update(schema.matches)
+      .set({ isLazer: true })
+      .where(eq(schema.matches.id, matchId));
+    const items = STABLE_GAME_OSU_IDS.map((id, i) => ({
+      id,
+      beatmap_id: i === 0 ? FIRST_BEATMAP_OSU_ID : SECOND_BEATMAP_OSU_ID,
+      ruleset_id: 0,
+      details: { room_type: 'head_to_head', teams: null },
+      scores: [
+        stableScore(i === 0 ? RED_PLAYER : BLUE_PLAYER, 'red', 500000, []),
+      ],
+    }));
+    const events = [
+      ...items.flatMap((item, i) =>
+        ['game_started', 'game_completed'].map((event_type, j) => ({
+          id: 10 + 20 * i + 10 * j,
+          event_type,
+          playlist_item_id: item.id,
+          created_at: `2026-10-01T18:0${2 * i + j}:00Z`,
+        }))
+      ),
+      { id: 70, event_type: 'room_disbanded', playlist_item_id: null },
+    ];
+    events.splice(
+      3,
+      0,
+      { id: 31, event_type: 'player_joined', playlist_item_id: null },
+      { id: 32, event_type: 'player_left', playlist_item_id: null }
+    );
+    const api = new API({
+      request: async (method, endpoint, params) => {
+        expect(method).toBe('get');
+        expect(endpoint).toEqual(['rooms', STABLE_MATCH_OSU_ID, 'events']);
+        const before = params?.before;
+        if (before && failure === 'missing') throw osuError(404);
+        const page = events
+          .filter(
+            (event) => !before || failure === 'stalled' || event.id < before
+          )
+          .slice(-3);
+        return {
+          room: {
+            id: STABLE_MATCH_OSU_ID,
+            name: STABLE_PREFIX + 'room',
+            type: 'head_to_head',
+          },
+          first_event_id: 10,
+          last_event_id: failure === 'truncated' ? 80 : 70,
+          events: page,
+          playlist_items: items.filter((item) =>
+            page.some((e) => e.playlist_item_id === item.id)
+          ),
+          users: page.some((e) => e.id === 10)
+            ? [RED_PLAYER, BLUE_PLAYER]
+            : [BLUE_PLAYER],
+        };
+      },
+    });
+    return serviceFor(api).fetchAndPersist(STABLE_MATCH_OSU_ID, true);
+  };
+
+  it('stores early lazer games, split games and their players across room event pages', async () => {
+    expect(await pagedRoom()).toBe(true);
+    expect((await storedGames()).map((g) => g.osuId)).toEqual(
+      STABLE_GAME_OSU_IDS
+    );
+    expect(
+      (await storedScores()).map((s) => [s.gameOsuId, s.playerOsuId])
+    ).toEqual([
+      [STABLE_GAME_OSU_IDS[0], RED_PLAYER.id],
+      [STABLE_GAME_OSU_IDS[1], BLUE_PLAYER.id],
+      [STABLE_GAME_OSU_IDS[2], BLUE_PLAYER.id],
+    ]);
+    expect(queuedBeatmaps.flat().sort()).toEqual(beatmapOsuIds);
+    expect(statusUpdates).toEqual([[matchId, DataFetchStatus.Fetched]]);
+  });
+
+  it.each(['stalled', 'truncated'] as const)(
+    'rejects %s lazer pagination without saving a partial match',
+    async (failure) => {
+      await expect(pagedRoom(failure)).rejects.toThrow(
+        'Incomplete room event pagination'
+      );
+      expect(await storedGames()).toEqual([]);
+      expect(queuedBeatmaps).toEqual([]);
+      expect(statusUpdates).toEqual([]);
+    }
+  );
+
+  it('handles a missing older room page without storing the newest games', async () => {
+    expect(await pagedRoom('missing')).toBe(false);
+    expect(await storedGames()).toEqual([]);
+    expect(statusUpdates).toEqual([[matchId, DataFetchStatus.NotFound]]);
+  });
+
   it('keeps each lazer game mode and its teams when the room switches modes', async () => {
     await db
       .update(schema.matches)
@@ -1073,16 +1174,19 @@ describe.skipIf(!url)('MatchFetchService fetching a stable match', () => {
             starts_at: '2026-10-01T18:00:00Z',
             ends_at: '2026-10-01T19:00:00Z',
           },
+          first_event_id: 1,
+          last_event_id: 5,
           users: [RED_PLAYER, BLUE_PLAYER],
           events: [
             ...items.flatMap((item, i) =>
               ['game_started', 'game_completed'].map((event_type, j) => ({
+                id: 2 * i + j + 1,
                 event_type,
                 playlist_item_id: item.id,
                 created_at: `2026-10-01T18:0${2 * i + j}:00Z`,
               }))
             ),
-            { event_type: 'room_disbanded' },
+            { id: 5, event_type: 'room_disbanded' },
           ],
           playlist_items: items,
         }),
@@ -1114,9 +1218,12 @@ describe.skipIf(!url)('MatchFetchService fetching a stable match', () => {
           starts_at: '2026-10-01T18:00:00Z',
           ends_at: '2026-10-01T19:00:00Z',
         },
+        first_event_id: 1,
+        last_event_id: 3,
         users,
         events: ['game_started', 'game_completed', 'room_disbanded'].map(
           (event_type, i) => ({
+            id: i + 1,
             event_type,
             playlist_item_id: item,
             created_at: `2026-10-01T18:0${i}:00Z`,
