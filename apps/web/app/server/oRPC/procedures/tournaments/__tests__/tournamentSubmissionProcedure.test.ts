@@ -101,6 +101,18 @@ describe.skipIf(!testDatabaseUrl)('submitTournamentHandler', () => {
     await pool.end();
   });
 
+  it('saves the submitted 1v1 team size for roster checks', async () => {
+    const { id } = await submit(`${NAME_PREFIX}roster`, {
+      lobbySize: 1,
+      maxRosterSize: 3,
+    });
+    const tournament = await db.query.tournaments.findFirst({
+      columns: { maxRosterSize: true },
+      where: inArray(schema.tournaments.id, [id]),
+    });
+    expect(tournament?.maxRosterSize).toBe(3);
+  });
+
   it('queues new matches, placeholder beatmaps and the forum topic with the tournament', async () => {
     await db.insert(schema.beatmaps).values({
       osuId: KNOWN_BEATMAP_ID,

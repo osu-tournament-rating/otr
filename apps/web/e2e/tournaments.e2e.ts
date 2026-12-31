@@ -863,6 +863,43 @@ test.describe('Tournaments', () => {
       }
     });
 
+    test('requires a team size of at most three only for 1v1 submissions', async ({
+      page,
+    }) => {
+      await page.goto(ROUTES.tournamentSubmit);
+      const lobby = page.getByRole('combobox', { name: 'Lobby size' });
+      const size = page.getByRole('spinbutton', { name: 'Team size' });
+      const submit = page.getByTestId('tournament-submit-button');
+      await waitForHydration(lobby);
+      await lobby.click();
+      await page.getByRole('option', { name: '1v1', exact: true }).click();
+      await submit.click();
+      await expect(page.getByText('Team size is required')).toBeVisible();
+
+      await size.fill('4');
+      await submit.click();
+      await expect(
+        page.getByText('Team size cannot exceed 3 for 1v1 tournaments')
+      ).toBeVisible();
+
+      await lobby.click();
+      await page.getByRole('option', { name: '2v2', exact: true }).click();
+      await expect(size).toBeHidden();
+      await page.getByLabel('Abbreviation', { exact: true }).fill('TST');
+      await page.getByLabel('Name', { exact: true }).fill('Submission test');
+      await page
+        .getByLabel('Forum post URL', { exact: true })
+        .fill('https://osu.ppy.sh/community/forums/topics/1');
+      await page.getByRole('combobox', { name: 'Ruleset' }).click();
+      await page.getByRole('option', { name: 'taiko', exact: true }).click();
+      await page.getByLabel('Rank restriction', { exact: true }).fill('1');
+      await page.getByLabel('Matches', { exact: true }).fill('12345');
+      await submit.click();
+      await expect(
+        page.getByRole('alertdialog', { name: 'Continue without beatmaps?' })
+      ).toBeVisible();
+    });
+
     test('a reload keeps what was typed, select choices included', async ({
       page,
     }) => {

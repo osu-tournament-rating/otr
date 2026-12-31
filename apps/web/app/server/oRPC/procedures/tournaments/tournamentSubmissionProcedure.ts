@@ -118,6 +118,7 @@ export async function submitTournamentHandler({
             rankRangeLowerBound: input.rankRangeLowerBound,
             ruleset: input.ruleset,
             lobbySize: input.lobbySize,
+            maxRosterSize: input.lobbySize === 1 ? input.maxRosterSize : null,
             rejectionReason,
             verificationStatus:
               rejectionReason === TournamentRejectionReason.None
