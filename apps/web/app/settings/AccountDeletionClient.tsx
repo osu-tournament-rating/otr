@@ -72,7 +72,7 @@ export default function AccountDeletionClient() {
                 </Button>
               }
               title="Delete your account?"
-              description="This action cannot be undone."
+              description={SETTINGS_COPY.deleteAccount}
               confirmLabel="Delete account"
               pendingLabel="Deleting…"
               errorText={errorText}

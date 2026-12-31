@@ -393,6 +393,13 @@
       "when": 1798731206522,
       "tag": "0055_games_osu_id",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798731272314,
+      "tag": "0056_retain_submissions_on_account_deletion",
+      "breakpoints": true
     }
   ]
 }

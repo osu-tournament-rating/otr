@@ -340,6 +340,7 @@ Gallery anchors: `/admin/design#feedback-status-page`, `/admin/design#feedback-s
 The one notice box. Info for context, warning for something to check before acting, danger for something that cannot be undone, or for data that conflicts and must be fixed first. The tone sets the fill, border, text and glyph (info circle, triangle, octagon) from the colour family's `callout-*` tokens.
 
 ```tsx
+import { SETTINGS_COPY } from '@/app/settings/settings-copy';
 import { Callout } from '@/components/kit/feedback/Callout';
 
 // app/tools/filter/FilteringPageClient.tsx
@@ -359,8 +360,7 @@ import { Callout } from '@/components/kit/feedback/Callout';
     </Button>
   }
 >
-  Permanently delete your account and your data. Your player profile will remain
-  public.
+  {SETTINGS_COPY.deleteAccount}
 </Callout>;
 
 // components/banner/SiteBanner.tsx: the one strip under the site header

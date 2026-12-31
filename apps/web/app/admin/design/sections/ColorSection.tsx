@@ -26,6 +26,7 @@ import {
 } from 'recharts';
 
 import { GallerySection, Specimen } from '../gallery';
+import { SETTINGS_COPY } from '@/app/settings/settings-copy';
 import { ChartLegend } from '@/components/kit/charts/ChartLegend';
 import {
   CountBarChart,
@@ -240,7 +241,7 @@ const CALLOUT_DEMO: Record<
   },
   danger: {
     icon: OctagonAlert,
-    text: 'Permanently delete your account and your data. Your player profile will remain public.',
+    text: SETTINGS_COPY.deleteAccount,
   },
 };
 

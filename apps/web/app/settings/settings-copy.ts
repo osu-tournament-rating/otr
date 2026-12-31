@@ -8,5 +8,5 @@ export const SETTINGS_COPY = {
   apiKeysReminder:
     "Don't leave your keys in sheet templates or other files you share.",
   deleteAccount:
-    'Permanently delete your account and your data. Your player profile will remain public.',
+    'Deleting your o!TR account permanently removes your sign-in data and API keys. Your player profile, play history and ratings stay public. We keep your filter reports and submissions, including tournaments, under your player ID for audits.',
 } as const;
