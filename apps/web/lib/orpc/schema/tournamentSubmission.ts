@@ -16,6 +16,7 @@ import {
   TEAM_SIZE_WHOLE_NUMBER_MESSAGE,
   TOURNAMENT_ABBREVIATION_REQUIRED_MESSAGE,
   TOURNAMENT_NAME_REQUIRED_MESSAGE,
+  matchClientMessage,
   maxBeatmapIdsMessage,
   maxMatchIdsMessage,
   maxTeamSizeMessage,
@@ -158,41 +159,27 @@ export type TournamentSubmissionInput = z.infer<
   typeof TournamentSubmissionInputSchema
 >;
 
-const parseMatchIds = z.preprocess(
-  (val) => {
-    if (
-      !val ||
-      (Array.isArray(val) && val.length === 0) ||
-      (typeof val === 'string' && val.trim() === '')
-    ) {
-      return [];
-    }
-
-    if (Array.isArray(val)) {
-      return val.map((item) => {
-        if (!item || (typeof item === 'string' && item.trim() === '')) {
-          return 0;
-        }
-
-        const str = String(item).trim();
-        const match = str.match(
-          /^(?:(\d+)|https:\/\/osu\.ppy\.sh\/(?:community\/matches|mp|multiplayer\/rooms)\/(\d+)(?:\/events)?)$/
-        );
-        return match ? Number(match[1] || match[2]) : 0;
-      });
-    }
-
-    return [];
-  },
-  z
-    .array(matchIdSchema)
-    .min(1, 'At least one valid match link is required')
-    .max(MAX_SUBMISSION_IDS, MAX_MATCH_IDS_MESSAGE)
-    .refine(
-      (val) => val.every((id) => id > 0),
-      'All match links must be valid osu! match IDs or URLs'
-    )
-);
+// Bare IDs use the tournament's client. Keep the client from each URL
+// until we can check it against the tournament selection.
+const matchLink = z.union([z.string(), z.number()]).transform((value, ctx) => {
+  const match = String(value)
+    .trim()
+    .match(
+      /^(?:(\d+)|https:\/\/osu\.ppy\.sh\/(community\/matches|mp|multiplayer\/rooms)\/(\d+)(?:\/events)?)$/
+    );
+  const id = Number(match?.[1] ?? match?.[3]);
+  if (!match || !Number.isSafeInteger(id) || id <= 0) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'All match links must be valid osu! match IDs or URLs',
+    });
+    return z.NEVER;
+  }
+  return {
+    id,
+    isLazer: match[2] ? match[2] === 'multiplayer/rooms' : undefined,
+  };
+});
 
 const parseBeatmapIds = z.preprocess(
   (val) => {
@@ -230,14 +217,33 @@ const parseBeatmapIds = z.preprocess(
     )
 );
 
-export const tournamentSubmissionFormSchema = baseSubmissionSchema
+// Check the links and the checkbox together even if another field is missing.
+const submissionMatches = baseSubmissionSchema
+  .pick({ isLazer: true })
   .extend({
-    ids: parseMatchIds,
-    beatmapIds: parseBeatmapIds,
+    ids: z
+      .array(matchLink)
+      .min(1, 'At least one valid match link is required')
+      .max(MAX_SUBMISSION_IDS, MAX_MATCH_IDS_MESSAGE),
   })
+  .transform(({ ids: links, isLazer }, ctx) => {
+    const clients = new Set(links.map((link) => link.isLazer));
+    if (clients.has(!isLazer)) {
+      ctx.addIssue({
+        path: ['ids'],
+        code: 'custom',
+        message: matchClientMessage(isLazer, clients.has(isLazer)),
+      });
+    }
+    return { isLazer, ids: links.map((link) => link.id) };
+  });
+
+export const tournamentSubmissionFormSchema = baseSubmissionSchema
+  .omit({ ids: true, isLazer: true })
+  .extend({ beatmapIds: parseBeatmapIds })
+  .and(submissionMatches)
   .check((ctx) => {
-    const ids = ctx.value.ids as number[];
-    const beatmapIds = ctx.value.beatmapIds as number[];
+    const { ids, beatmapIds } = ctx.value;
 
     if (!hasUniqueValues(ids)) {
       ctx.issues.push({

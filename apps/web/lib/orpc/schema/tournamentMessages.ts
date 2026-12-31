@@ -44,3 +44,11 @@ export const maxMatchIdsMessage = (max: number) =>
 /** `Beatmaps cannot exceed 1,000`. */
 export const maxBeatmapIdsMessage = (max: number) =>
   `Beatmaps cannot exceed ${formatCount(max)}`;
+
+export const matchClientMessage = (isLazer: boolean, mixed: boolean) => {
+  if (mixed)
+    return 'Matches cannot mix stable match links and lazer room links';
+  return isLazer
+    ? 'Stable match links require "Played on osu!lazer" to be unchecked'
+    : 'Lazer room links require "Played on osu!lazer" to be checked';
+};

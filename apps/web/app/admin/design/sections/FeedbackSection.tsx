@@ -28,6 +28,7 @@ import Image from 'next/image';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { GallerySection, Specimen } from '../gallery';
+import { SETTINGS_COPY } from '@/app/settings/settings-copy';
 import { SiteBannerContent } from '@/components/banner/SiteBanner';
 import SectionError from '@/components/error/SectionError';
 import { Button } from '@/components/kit/controls/Button';
@@ -1179,8 +1180,7 @@ export default function FeedbackSection() {
               </Button>
             }
           >
-            Permanently delete your account and your data. Your player profile
-            will remain public.
+            {SETTINGS_COPY.deleteAccount}
           </Callout>
           {/* The filter tool's forum post text: hosts paste this exact
               format, so it keeps its ISO time. */}

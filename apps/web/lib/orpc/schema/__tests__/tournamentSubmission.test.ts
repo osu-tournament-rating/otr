@@ -64,6 +64,53 @@ const issueMessages = (
     .filter((issue) => issue.path.join('.') === path)
     .map((issue) => issue.message) ?? [];
 
+describe('match links on the submission form', () => {
+  const parse = (ids: string[], isLazer: boolean) =>
+    tournamentSubmissionFormSchema.safeParse({
+      ...submission([], []),
+      ids,
+      isLazer,
+    });
+
+  test.each([
+    ['multiplayer/rooms/123', true],
+    ['multiplayer/rooms/123/events', true],
+    ['community/matches/123', false],
+    ['mp/123', false],
+  ] as const)(
+    'requires the matching client for %s alongside numeric IDs',
+    (path, isLazer) => {
+      const ids = ['42', ` https://osu.ppy.sh/${path} `];
+      expect(parse(ids, isLazer).data).toMatchObject({
+        ids: [42, 123],
+        isLazer,
+      });
+      expect(issuePaths(parse(ids, !isLazer))).toContain('ids');
+    }
+  );
+
+  test('rejects mixed room and stable links for either client', () => {
+    const ids = [
+      'https://osu.ppy.sh/mp/123',
+      'https://osu.ppy.sh/multiplayer/rooms/456',
+    ];
+    for (const isLazer of [true, false]) {
+      expect(issueMessages(parse(ids, isLazer), 'ids')).toEqual([
+        'Matches cannot mix stable match links and lazer room links',
+      ]);
+    }
+  });
+
+  test('flags a room link with the default client even when other fields are missing', () => {
+    const result = tournamentSubmissionFormSchema.safeParse({
+      ids: ['https://osu.ppy.sh/multiplayer/rooms/123'],
+    });
+    expect(issueMessages(result, 'ids')).toEqual([
+      'Lazer room links require "Played on osu!lazer" to be checked',
+    ]);
+  });
+});
+
 describe.each([
   ['input schema', TournamentSubmissionInputSchema],
   ['form schema', tournamentSubmissionFormSchema],
