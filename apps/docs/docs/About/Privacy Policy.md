@@ -2,12 +2,12 @@ While the osu! Tournament Rating (o!TR) platform does not directly solicit perso
 
 ## Overview
 
-When osu! match data is processed, a player entity is automatically created which is then tied to a specific osu! user identifier. If a player exists in our database without having first logged into our platform, they will never become a user. A player becomes a user when they log in to our platform for the first time. Similarly, if a first-time user does not have any data in our database already, a player and user object is created for them simultaneously. This allows us to then link osu! match data to them should they participate in matches relevant to us in the future.
+When we process osu! match data, we create a player profile for each participant who does not already have one in our database. We associate this profile with their osu! ID. A player becomes a user when they log in to our platform for the first time. If you do not already have a player profile when you first log in, we create one for you along with your user profile.
 
 By logging in to our platform, you are consenting to the data which is collected below in the [[#Users]] section.
 
 > [!important]
-> All data is associated with your osu! profile. Player data cannot exist in our system without an osu! profile to attach it to.
+> Your player profile is associated with your osu! ID. Deleting your user profile does not delete your player profile. Please see [[#Data Deletion]] for more information.
 
 ### Players
 
@@ -36,14 +36,18 @@ By processing this data, we are able to build relationships between you, other u
 
 Upon logging into the platform using osu! OAuth, we create a user profile for you if it doesn't exist. If you do not have any data in our system at the time of logging in, a [[#Players|player]] profile is created for you simultaneously. We associate the following information with your user profile:
 
-- IP address (session management / rate limiting, handled by [BetterAuth](https://www.better-auth.com/docs/reference/security#ip-address-headers))
-- osu! API access and refresh tokens (so that we can fetch data on your behalf)
+- Your IP address and your browser's user agent, which we use for [session management](https://www.better-auth.com/docs/reference/security#ip-address-headers) and rate limiting
+- osu! API access and refresh tokens, so that we can fetch data on your behalf
+- The name, prefix, and hash of each o!TR API key you create
 - Last login date
-- Your osu! friends / mutuals
+- Your osu! friends and mutuals, if you have synced your friends list with us
 - Data you submit to us voluntarily, including:
-    - [[Registrant Filtering]] submissions, tournament submissions, and other similar submissions
-    - (Admins only) Logs of edited and deleted tournaments, matches, games, scores, beatmaps, and any other data type we choose to manage on our platform are stored.
+    - The criteria and osu! IDs you submit to our [[Registrant Filtering]] tool, as well as the results for each player
+    - Tournaments, matches, and data reports you submit to us
+- For admins, a record of changes made to tournaments, matches, games, scores, beatmaps, and other data on our platform, including deletions
 - Your user settings and preferences
+
+We also keep a record of the days on which you use our website while logged in. We store your player ID and the date so that we can determine how many players use our website each month.
 
 ## Cookies
 
@@ -55,16 +59,19 @@ All data is stored within the United States of America.
 
 ## Logging
 
-The following information is logged in order to provide our services:
+We log the following information to provide our services:
 
-- Web and API client requests you make. Normal web browsing activity does trigger these logs. These logs are stored even when users are signed out. Signing out removes your User ID from these logs. This information is not saved in our database. The following information is stored within such logs:
-    - A "Trace ID" and "Span ID" which allows us to map your request to database queries (used to diagnose performance issues across different parts of our system)
-    - Your User ID, if signed in
+- Requests you make to our website and API. This includes normal browsing activity, regardless of whether you are logged in. Logging out does not remove your information from previous logs. These logs may include the following:
+    - A "Trace ID" and "Span ID" which allow us to associate your request with database queries when diagnosing performance issues
+    - Your osu! username, player ID, or user ID, if available
     - The ID of the API key used, for API requests
-    - A source ID: a keyed hash of your IP address that changes every day (UTC). It lets us tell when many requests come from one place, such as a scraper, without storing the address itself.
+    - Up to the first 200 characters of the data you submit with your request, such as filter criteria and osu! IDs
+    - A source ID derived from your IP address. This ID changes each day at midnight UTC and allows us to identify requests from the same source without storing the IP address in the log.
     - Request metadata, such as endpoint, response code, response time, and other relevant, non-identifying information
     - Timestamp
-- Error and warning logs of various nature, including API requests. Like request logs, these are not saved in our database.
+- Errors and warnings, including those we encounter when processing API requests.
+
+We store these logs separately from our database.
 
 ## Data Access
 
@@ -75,13 +82,19 @@ These users have elevated access to system data[^3]:
 
 ## Data Deletion
 
-At this time, data deletion requests from our platform are not supported.
+If you wish to delete your o!TR account, you may do so by selecting "Delete my account" on the [Settings](https://otr.stagec.net/settings) page. Upon confirmation, we permanently delete your user profile, your settings, and your synced friends list. We also delete your sessions, the osu! API access and refresh tokens we store on your behalf, and any o!TR API keys you have created.
+
+Deleting your o!TR account has no effect on your osu! account. Your [[#Players|player profile]] will remain publicly available on our website, as will your tournament history, scores, and ratings.
+
+We retain any tournaments, matches, and data reports you have submitted to us, as well as any filter reports you have generated. For example, if you have included a filter report ID in your tournament's forum post, anyone with that ID can still [look up the report](https://otr.stagec.net/tools/filter-reports) and download the results as a CSV file without logging in.
+
+For auditing purposes, we keep a private record of your player ID along with the type and ID of each submission. Deleting your account does not remove previous [[#Logging|log entries]] or our record of the days you used the website while logged in.
 
 Data is re-fetched from relevant services periodically in order to update your username and other basic profile information. If your osu! account is deleted or otherwise inaccessible via the [osu! API](https://osu.ppy.sh/docs/index.html), we will no longer update your information on our end.
 
 ## Data Distribution
 
-Outside of what is defined in the below sections, we do not engage with, sell, share, or distribute your information to any third parties.
+We do not sell, share, or distribute your information to third parties except as described in this policy.
 
 ### Compliance
 
@@ -89,11 +102,13 @@ We periodically archive and share a subset of our data publicly, specifically fo
 
 - Match and player data fetched from the [osu!](https://osu.ppy.sh/docs/index.html) and [osu!track](https://github.com/Ameobea/osutrack-api) APIs.
 
+We do not include filter reports, individual filtering results, or the private record of your submissions in our [public database replicas](https://data.otr.stagec.net/).
+
 ### Donations
 
 Users who choose to donate via [Buy Me a Coffee](https://buymeacoffee.com/stagecodes) will have their personal information processed by Buy Me a Coffee and Stripe. That personal information will be stored in accordance with their policies and is not stored by us.
 
 [^1]: A user is an osu! user who has logged into our platform via osu! OAuth.
-[^2]: A player is an osu! user whose data is automatically stored as part of our tournament submission process.
+[^2]: A player is an osu! user whose data we store, regardless of whether they have logged into our platform.
 
 [^3]: See [[Team]] for more information on member roles.

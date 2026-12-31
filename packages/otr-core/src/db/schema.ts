@@ -239,6 +239,22 @@ export const beatmapsets = pgTable(
   ]
 );
 
+// Account deletion clears the user links below. Keep only the player and
+// submission IDs for audits, outside the public match and tournament exports.
+export const submissionHistory = pgTable(
+  'submission_history',
+  {
+    playerId: integer('player_id')
+      .notNull()
+      .references(() => players.id, { onDelete: 'cascade' }),
+    source: text().notNull(),
+    submissionId: integer('submission_id').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.playerId, table.source, table.submissionId] }),
+  ]
+);
+
 export const filterReports = pgTable(
   'filter_reports',
   {
@@ -250,7 +266,7 @@ export const filterReports = pgTable(
       maxValue: 2147483647,
       cache: 1,
     }),
-    userId: integer('user_id').notNull(),
+    userId: integer('user_id'),
     ruleset: integer().notNull(),
     minRating: integer('min_rating'),
     maxRating: integer('max_rating'),
@@ -274,7 +290,7 @@ export const filterReports = pgTable(
       columns: [table.userId],
       foreignColumns: [users.id],
       name: 'fk_filter_reports_users_user_id',
-    }).onDelete('cascade'),
+    }).onDelete('set null'),
   ]
 );
 
