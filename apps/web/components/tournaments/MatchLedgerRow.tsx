@@ -231,7 +231,7 @@ export default function MatchLedgerRow({
             <LoaderCircle
               role="img"
               aria-label="Fetching match"
-              className="size-4 text-muted-foreground motion-safe:animate-spin"
+              className="size-4 animate-spin text-muted-foreground"
             />
           </span>
         ) : (
