@@ -9,7 +9,7 @@ import useSWR from 'swr';
 import { Button } from '@/components/kit/controls/Button';
 import { IconButton } from '@/components/kit/controls/IconButton';
 import { Timestamp } from '@/components/kit/format/Timestamp';
-import { Panel } from '@/components/kit/layout/Panel';
+import { Panel, PanelBody } from '@/components/kit/layout/Panel';
 import { RowList, RowListItem } from '@/components/kit/layout/RowList';
 import { SectionHeader } from '@/components/kit/layout/SectionHeader';
 import { JobStateBadge } from '@/components/kit/status/JobStateBadge';
@@ -17,10 +17,11 @@ import { EntityLink } from '@/components/kit/tables/EntityLink';
 import { Progress } from '@/components/ui/progress';
 import { hasAdminScope } from '@/lib/auth/roles';
 import { useSession } from '@/lib/hooks/useSession';
-import { formatCount } from '@/lib/kit/format/number';
+import { useJobFeed } from '@/lib/jobs/use-job-feed';
+import { TournamentProgressSchema } from '@/lib/orpc/schema/tournamentProgress';
+import { formatCount, formatPercent } from '@/lib/kit/format/number';
 import { orpc } from '@/lib/orpc/orpc';
 import type {
-  FetchProgress,
   ProgressIssue,
   TournamentProgress,
 } from '@/lib/orpc/schema/tournamentProgress';
@@ -32,7 +33,7 @@ import {
   jobStageBadge,
 } from '@/lib/tournaments/progress';
 
-/** How often the panel asks again while anything is in flight. */
+/** Refresh private issues and recover from a missing snapshot or connection. */
 const REFRESH_MS = 5_000;
 
 /**
@@ -59,23 +60,65 @@ export default function TournamentProgressPanel({
     () => orpc.tournaments.progress({ id: tournamentId }),
     {
       fallbackData: initialProgress ?? undefined,
-      // SWR reads the cache, which holds no fallback until the first fetch.
-      refreshInterval: (latest) =>
-        (latest ?? initialProgress)?.inFlight ? REFRESH_MS : 0,
-      revalidateOnMount: false,
+      revalidateOnMount: !initialProgress,
       revalidateOnFocus: false,
       shouldRetryOnError: false,
     }
   );
 
-  // Each render of the page brings fresh progress, such as the refresh after
-  // an admin queues a refetch. It replaces what the cache held, which may be
-  // from before the work was queued, so the panel shows it and polls again.
-  useEffect(() => {
-    if (initialProgress) {
-      void mutate(initialProgress, { revalidate: false });
+  const status = useJobFeed(
+    data?.inFlight ? `/live/tournaments/${tournamentId}` : null,
+    TournamentProgressSchema,
+    (snapshot) => {
+      // Job errors come only from the authenticated request.
+      void mutate(
+        (previous) => ({
+          ...snapshot,
+          issues: previous?.issues,
+          issueCount: previous?.issueCount,
+        }),
+        { revalidate: false }
+      );
     }
+  );
+
+  useEffect(() => {
+    if (initialProgress) void mutate(initialProgress, { revalidate: false });
   }, [initialProgress, mutate]);
+
+  useEffect(() => {
+    // A beatmap can go into backoff without changing any public count.
+    // Keep the private request independent of the public socket updates.
+    if (
+      data?.inFlight === false ||
+      (data?.inFlight && status === 'Live' && !isAdmin)
+    )
+      return;
+    let disposed = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const fresh = await orpc.tournaments.progress({ id: tournamentId });
+        if (disposed) return;
+        void mutate(
+          (current) =>
+            status === 'Live' && current
+              ? {
+                  ...current,
+                  issues: fresh.issues,
+                  issueCount: fresh.issueCount,
+                }
+              : fresh,
+          { revalidate: false }
+        );
+      } catch {
+        // Keep the last snapshot until the next attempt.
+      }
+    }, REFRESH_MS);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [data?.inFlight, status, mutate, isAdmin, tournamentId]);
 
   // Once seen in flight, the panel stays until the page is left, so its
   // finished state shows instead of the panel vanishing.
@@ -86,20 +129,29 @@ export default function TournamentProgressPanel({
     setSeenInFlight(true);
   }
 
-  // Reload the page's data when the matches finish and when everything does.
+  // Refresh the match ledger once per changed batch, never per job. This
+  // also catches matches completed between the server render and subscription.
   const previous = useRef(data);
   useEffect(() => {
     const before = previous.current;
     previous.current = data;
-    if (!before || !data) return;
-
-    const matchesFinished =
-      before.matches.inFlight > 0 && data.matches.inFlight === 0;
-    const allFinished = before.inFlight && !data.inFlight;
-    if (matchesFinished || allFinished) {
+    if (!data || data === initialProgress) return;
+    if (!before) {
+      router.refresh();
+      return;
+    }
+    if (
+      (before.inFlight && !data.inFlight) ||
+      JSON.stringify(before.matchFetches) !==
+        JSON.stringify(data.matchFetches) ||
+      (isAdmin &&
+        (before.beatmaps.failed !== data.beatmaps.failed ||
+          before.checks !== data.checks ||
+          before.stats !== data.stats))
+    ) {
       router.refresh();
     }
-  }, [data, router]);
+  }, [data, initialProgress, isAdmin, router]);
 
   if (!data) return null;
 
@@ -109,14 +161,19 @@ export default function TournamentProgressPanel({
     return null;
   }
 
+  const hasProblems =
+    issueCount > 0 ||
+    data.matches.failed + data.beatmaps.failed > 0 ||
+    data.checks === 'failed' ||
+    data.stats === 'failed';
   const jobsHref = `/admin/jobs?tournament=${tournamentId}`;
 
   return (
     <Panel data-testid="tournament-progress">
       <SectionHeader
         icon={Activity}
-        title="Processing"
-        meta={data.inFlight ? 'Updates live' : 'Done'}
+        title="Tournament progress"
+        meta={data.inFlight ? status : hasProblems ? 'Needs attention' : 'Done'}
         actions={
           isAdmin ? (
             <>
@@ -143,9 +200,11 @@ export default function TournamentProgressPanel({
           ) : null
         }
       />
-      <RowList>
-        <FetchRow label="Matches" progress={data.matches} />
-        <FetchRow label="Beatmaps" progress={data.beatmaps} />
+      <PanelBody className="space-y-3">
+        <FetchBar label="Matches" progress={data.matches} />
+        <FetchBar label="Beatmaps" progress={data.beatmaps} />
+      </PanelBody>
+      <RowList className="not-empty:border-t">
         <JobStageRow label="Automated checks" state={data.checks} />
         <JobStageRow label="Stats" state={data.stats} />
       </RowList>
@@ -156,28 +215,37 @@ export default function TournamentProgressPanel({
   );
 }
 
-function FetchRow({
+function FetchBar({
   label,
   progress,
 }: {
   label: string;
-  progress: FetchProgress;
+  progress: TournamentProgress['matches'];
 }) {
-  const line = describeFetchProgress(progress);
-  if (!line) return null;
-
+  const { total, inFlight } = progress;
+  if (!total) return null;
+  const percent = fetchedPercent(progress);
+  const count = `${formatCount(total - inFlight)} of ${formatCount(total)}`;
   return (
-    <RowListItem
-      title={label}
-      description={line}
-      trailing={
-        <Progress
-          value={fetchedPercent(progress)}
-          aria-label={`${label} fetched`}
-          className="h-2 w-24 sm:w-40"
-        />
-      }
-    />
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-2 text-sm tabular-nums">
+        <span className="font-medium">{label}</span>
+        <span className="text-muted-foreground">
+          {count} · {formatPercent(Math.floor(percent) / 100, { decimals: 0 })}
+        </span>
+      </div>
+      <Progress
+        value={percent}
+        aria-label={label + ' processed'}
+        aria-valuenow={percent}
+        aria-valuetext={count}
+      />
+      {progress.notFound + progress.failed > 0 && !inFlight && (
+        <p className="text-xs text-muted-foreground">
+          {describeFetchProgress(progress)}
+        </p>
+      )}
+    </div>
   );
 }
 

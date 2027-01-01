@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "bun run next dev --turbopack",
+    "dev": "NODE_ENV=development bun server.ts --dev",
     "build": "bun run next build --turbopack",
-    "start": "bun run next start",
+    "start": "NODE_ENV=production bun server.ts",
     "lint": "bun run eslint . --cache --cache-location node_modules/.cache/eslint/ && bun run openapi:check",
     "format": "bun run prettier . --write --ignore-unknown",
     "prepare": "husky",
@@ -64,6 +64,7 @@
     "swr": "^2.5.1",
     "tailwind-merge": "^3.7.0",
     "tailwindcss-animate": "^1.0.7",
+    "ws": "^8.23.4",
     "zod": "^4.6.6"
   },
   "devDependencies": {
@@ -80,6 +81,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
     "drizzle-kit": "^0.31.11",
     "esbuild": "^0.25.12",
     "eslint": "^10.16.0",

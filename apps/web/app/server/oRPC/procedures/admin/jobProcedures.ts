@@ -5,6 +5,7 @@ import * as schema from '@otr/core/db/schema';
 import {
   cancelJobs,
   getJobQueueSummary,
+  JobQueue,
   JobStatus,
   retryJobs,
 } from '@otr/core/jobs';
@@ -74,23 +75,33 @@ export async function getJobSummaryHandler({
   ensureAdminSession(context.session);
 
   const summary = await getJobQueueSummary(context.db);
+  // The status/finished index bounds this read even with 14 days of history.
+  const recent = await context.db.execute<{
+    queue: string;
+    completed: number;
+    players: number;
+  }>(sql`
+      SELECT queue, count(*)::int AS completed,
+        count(*) FILTER (WHERE queue = ${JobQueue.OsuTrackFetch}
+          OR (queue = ${JobQueue.OsuFetch} AND payload->>'type' = 'player'))::int AS players
+      FROM jobs
+      WHERE status = ${JobStatus.Succeeded} AND finished > now() - interval '1 minute'
+      GROUP BY queue`);
   const byQueue = new Map(summary.map((row) => [row.queue, row]));
-  const known: readonly string[] = JOB_QUEUES;
-
-  return [
-    ...JOB_QUEUES.map(
-      (queue) =>
-        byQueue.get(queue) ?? {
-          queue,
-          ready: 0,
-          delayed: 0,
-          running: 0,
-          failed: 0,
-          oldestReadySeconds: 0,
-        }
-    ),
-    ...summary.filter((row) => !known.includes(row.queue)),
-  ];
+  const activity = new Map(recent.rows.map((row) => [row.queue, row]));
+  const names = new Set([...JOB_QUEUES, ...byQueue.keys(), ...activity.keys()]);
+  return Array.from(names, (queue) => ({
+    queue,
+    ready: 0,
+    delayed: 0,
+    running: 0,
+    failed: 0,
+    oldestReadySeconds: 0,
+    completed: 0,
+    players: 0,
+    ...byQueue.get(queue),
+    ...activity.get(queue),
+  }));
 }
 
 export async function listJobsHandler({

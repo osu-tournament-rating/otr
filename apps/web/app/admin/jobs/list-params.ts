@@ -2,7 +2,9 @@ import type { TableSkeletonColumn } from '@/components/kit/feedback/Skeletons';
 import type { SortOption } from '@/components/kit/lists/SortControl';
 import {
   arrayParam,
+  booleanParam,
   defineListParams,
+  enumParam,
   numberParam,
   pageParam,
   sortParam,
@@ -23,6 +25,8 @@ const SORT_KEYS = ['created', 'updated'] as const satisfies JobListSort[];
 
 /** The jobs list's address: `?queue=data.osu&state=failed&tournament=12&page=2`. */
 export const ADMIN_JOBS_PARAMS = defineListParams({
+  activity: enumParam(JOB_QUEUES, { role: 'scope' }),
+  history: booleanParam({ role: 'scope' }),
   queue: arrayParam(JOB_QUEUES),
   state: arrayParam(JOB_STATES),
   tournament: numberParam({ min: 1, integer: true }),
@@ -73,6 +77,7 @@ export const QUEUE_COLUMNS = {
   ready: { label: 'Queued', width: 'w-24', align: 'end' },
   delayed: { label: 'Delayed', width: 'w-24', align: 'end', showFrom: 'md' },
   running: { label: 'Running', width: 'w-24', align: 'end', showFrom: 'md' },
+  completed: { label: 'Done in 60s', width: 'w-32', align: 'end' },
   failed: { label: 'Failed', width: 'w-24', align: 'end' },
   oldest: {
     label: 'Oldest waiting',

@@ -39,6 +39,9 @@ export const JobQueueSummarySchema = z.object({
   delayed: z.number().int().nonnegative(),
   running: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
+  /** Successful jobs in the last minute, including the player subset. */
+  completed: z.number().int().nonnegative(),
+  players: z.number().int().nonnegative(),
   oldestReadySeconds: z.number().nonnegative(),
 });
 

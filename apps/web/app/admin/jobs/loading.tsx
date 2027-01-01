@@ -1,14 +1,14 @@
 import {
   AdminJobsFrame,
-  JobsPanelSkeleton,
+  ActivitySkeleton,
   QueuesPanelSkeleton,
 } from './AdminJobsFrame';
 
 export default function AdminJobsLoading() {
   return (
     <AdminJobsFrame>
+      <ActivitySkeleton />
       <QueuesPanelSkeleton />
-      <JobsPanelSkeleton />
     </AdminJobsFrame>
   );
 }

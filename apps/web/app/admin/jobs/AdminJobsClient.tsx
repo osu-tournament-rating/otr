@@ -1,10 +1,20 @@
 'use client';
 
-import { Layers, ListChecks, ListFilter, RotateCcw } from 'lucide-react';
+import Link from 'next/link';
+import {
+  Activity,
+  Layers,
+  ListChecks,
+  ListFilter,
+  RotateCcw,
+} from 'lucide-react';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import useSWR from 'swr';
 
+import { Button } from '@/components/kit/controls/Button';
+import { useJobFeed } from '@/lib/jobs/use-job-feed';
+import { QueueActivity, type Sample } from './QueueActivity';
 import SectionError from '@/components/error/SectionError';
 import { ConfirmDialog } from '@/components/kit/controls/ConfirmDialog';
 import { RowActionsMenu } from '@/components/kit/controls/RowActionsMenu';
@@ -52,6 +62,7 @@ import {
   JOB_QUEUES,
   JOB_STATES,
   type Job,
+  JobQueueSummarySchema,
   type JobQueueSummary,
 } from '@/lib/orpc/schema/jobs';
 
@@ -62,7 +73,11 @@ import {
   retryMessage,
   useRefreshJobs,
 } from './JobDialog';
-import { JobsTableSkeleton, QueueTableSkeleton } from './AdminJobsFrame';
+import {
+  ActivitySkeleton,
+  JobsTableSkeleton,
+  QueueTableSkeleton,
+} from './AdminJobsFrame';
 import {
   ADMIN_JOBS_COLUMNS as COLUMN,
   ADMIN_JOBS_PAGE_SIZE,
@@ -72,38 +87,70 @@ import {
   toJobListInput,
 } from './list-params';
 
-/** How often the counts and the list refresh while the page is open. */
-const SUMMARY_REFRESH_MS = 10_000;
 const LIST_REFRESH_MS = 15_000;
+const feedSchema = JobQueueSummarySchema.array();
 
-/**
- * The admin jobs page: each queue's counts, then every job, filtered by
- * queue, state and tournament in the address. A job opens from its View
- * button into one shared dialog, where admins retry or cancel it.
- */
 export default function AdminJobsClient() {
   const list = useListState(ADMIN_JOBS_PARAMS);
-
+  const { state } = list;
+  // Existing filtered links still open the inspection view.
+  if (
+    state.history ||
+    list.activeFilterCount ||
+    state.page > 1 ||
+    state.sort.key !== 'created' ||
+    state.sort.direction !== 'desc'
+  ) {
+    return (
+      <>
+        <div>
+          <Button icon={Activity} asChild variant="outline">
+            <Link href="/admin/jobs">Live queues</Link>
+          </Button>
+        </div>
+        <JobsPanel list={list} />
+      </>
+    );
+  }
   return (
-    <>
-      <QueuesPanel
-        onViewJobs={(queue) => list.setState({ queue: [queue], state: [] })}
-      />
-      <JobsPanel list={list} />
-    </>
+    <QueuesPanel
+      activity={state.activity}
+      onActivityChange={(activity) => list.setState({ activity })}
+      onViewJobs={(queue) =>
+        list.setState({ history: true, queue: queue ? [queue] : [] })
+      }
+    />
   );
 }
 
 function QueuesPanel({
   onViewJobs,
+  activity,
+  onActivityChange,
 }: {
-  onViewJobs: (queue: JobQueue) => void;
+  activity?: JobQueue;
+  onActivityChange: (activity?: JobQueue) => void;
+  onViewJobs: (queue?: JobQueue) => void;
 }) {
+  const [history, setHistory] = useState<Sample[]>([]);
   const { data, error, isValidating, mutate } = useSWR(
     JOB_SUMMARY_KEY,
     () => orpc.admin.jobs.summary(),
-    { refreshInterval: SUMMARY_REFRESH_MS, shouldRetryOnError: false }
+    { shouldRetryOnError: false, revalidateOnFocus: false }
   );
+  const status = useJobFeed('/live/jobs', feedSchema, (rows) => {
+    void mutate(rows, { revalidate: false });
+    const time = Date.now();
+    setHistory((previous) => [
+      ...previous.filter((point) => time - point.time < 60_000),
+      { rows, time },
+    ]);
+  });
+  useEffect(() => {
+    if (status === 'Live') return;
+    const timer = window.setInterval(() => void mutate(), 5000);
+    return () => window.clearInterval(timer);
+  }, [status, mutate]);
   const refreshJobs = useRefreshJobs();
 
   // Kept after the dialog closes, so it does not empty while it fades out.
@@ -112,8 +159,6 @@ function QueuesPanel({
     failed: number;
   } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-
-  const waiting = data?.reduce((sum, row) => sum + row.ready, 0);
 
   /** The row's menu; a queue this release does not know has none. */
   const menuFor = (row: JobQueueSummary) => {
@@ -146,165 +191,212 @@ function QueuesPanel({
   };
 
   return (
-    <Panel data-testid="admin-jobs-queues">
-      <SectionHeader
-        icon={Layers}
-        title="Queues"
-        meta={
-          waiting === undefined ? undefined : `${formatCount(waiting)} queued`
-        }
-      />
-      {!data && error ? (
-        <SectionError
-          title="Queues could not load"
-          retrying={isValidating}
-          onRetry={() => void mutate()}
+    <>
+      {!data && !error && <ActivitySkeleton />}
+      {data && (
+        <QueueActivity
+          rows={data}
+          queue={activity}
+          onQueueChange={onActivityChange}
+          history={history}
+          status={error ? 'Unavailable' : status}
         />
-      ) : !data ? (
-        <div role="status" aria-label="Loading queues">
-          <QueueTableSkeleton />
-        </div>
-      ) : (
-        <DataTable
-          fixed
-          aria-label="Queues"
-          phoneRows={
-            <PhoneRowList aria-label="Queues">
-              {data.map((row) => (
-                <PhoneRow
-                  key={row.queue}
-                  align="start"
-                  title={
-                    <span className="truncate font-medium">
-                      {getJobQueueLabel(row.queue)}
-                    </span>
-                  }
-                  description={[
-                    `${formatCount(row.ready)} queued`,
-                    `${formatCount(row.delayed)} delayed`,
-                    `${formatCount(row.running)} running`,
-                    `${formatCount(row.failed)} failed`,
-                  ].join(' · ')}
-                  value={menuFor(row)}
-                />
-              ))}
-            </PhoneRowList>
-          }
-        >
-          <DataTableHeader>
-            <DataTableRow>
-              <DataTableHead>{QUEUE_COLUMNS.queue.label}</DataTableHead>
-              <DataTableHead className={QUEUE_COLUMNS.ready.width} numeric>
-                {QUEUE_COLUMNS.ready.label}
-              </DataTableHead>
-              <DataTableHead
-                className={QUEUE_COLUMNS.delayed.width}
-                showFrom={QUEUE_COLUMNS.delayed.showFrom}
-                numeric
-                info="Waiting until later, such as a retry after an error"
-              >
-                {QUEUE_COLUMNS.delayed.label}
-              </DataTableHead>
-              <DataTableHead
-                className={QUEUE_COLUMNS.running.width}
-                showFrom={QUEUE_COLUMNS.running.showFrom}
-                numeric
-              >
-                {QUEUE_COLUMNS.running.label}
-              </DataTableHead>
-              <DataTableHead
-                className={QUEUE_COLUMNS.failed.width}
-                numeric
-                info="Kept for 14 days after they fail"
-              >
-                {QUEUE_COLUMNS.failed.label}
-              </DataTableHead>
-              <DataTableHead
-                className={QUEUE_COLUMNS.oldest.width}
-                showFrom={QUEUE_COLUMNS.oldest.showFrom}
-                numeric
-              >
-                {QUEUE_COLUMNS.oldest.label}
-              </DataTableHead>
-              <DataTableHead
-                className={QUEUE_COLUMNS.actions.width}
-                align="end"
-              >
-                <span className="sr-only">Actions</span>
-              </DataTableHead>
-            </DataTableRow>
-          </DataTableHeader>
-          <DataTableBody>
-            {data.map((row) => (
-              <DataTableRow key={row.queue} data-testid="admin-jobs-queue-row">
-                <DataTableCell>
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate font-medium">
-                      {getJobQueueLabel(row.queue)}
-                    </span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {row.queue}
-                    </span>
-                  </span>
-                </DataTableCell>
-                <DataTableCell numeric>{formatCount(row.ready)}</DataTableCell>
-                <DataTableCell
-                  numeric
-                  showFrom={QUEUE_COLUMNS.delayed.showFrom}
-                >
-                  {formatCount(row.delayed)}
-                </DataTableCell>
-                <DataTableCell
-                  numeric
-                  showFrom={QUEUE_COLUMNS.running.showFrom}
-                >
-                  {formatCount(row.running)}
-                </DataTableCell>
-                <DataTableCell numeric>{formatCount(row.failed)}</DataTableCell>
-                <DataTableCell numeric showFrom={QUEUE_COLUMNS.oldest.showFrom}>
-                  {row.ready > 0
-                    ? formatDuration(row.oldestReadySeconds)
-                    : null}
-                </DataTableCell>
-                <DataTableCell align="end" empty={false}>
-                  {menuFor(row)}
-                </DataTableCell>
-              </DataTableRow>
-            ))}
-          </DataTableBody>
-        </DataTable>
       )}
+      <Panel data-testid="admin-jobs-queues">
+        <SectionHeader
+          icon={Layers}
+          title="Queues"
+          actions={
+            <Button
+              variant="outline"
+              size="sm"
+              icon={ListFilter}
+              onClick={() => onViewJobs(activity)}
+            >
+              Job history
+            </Button>
+          }
+        />
+        {!data && error ? (
+          <SectionError
+            title="Queues could not load"
+            retrying={isValidating}
+            onRetry={() => void mutate()}
+          />
+        ) : !data ? (
+          <div role="status" aria-label="Loading queues">
+            <QueueTableSkeleton />
+          </div>
+        ) : (
+          <DataTable
+            fixed
+            aria-label="Queues"
+            phoneRows={
+              <PhoneRowList aria-label="Queues">
+                {data.map((row) => (
+                  <PhoneRow
+                    key={row.queue}
+                    align="start"
+                    title={
+                      <span className="truncate font-medium">
+                        {getJobQueueLabel(row.queue)}
+                      </span>
+                    }
+                    value={menuFor(row)}
+                  >
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
+                      <span>{formatCount(row.ready)} queued</span>
+                      <span>{formatCount(row.running)} running</span>
+                      <span>{formatCount(row.delayed)} delayed</span>
+                      <span>{formatCount(row.completed)} done in 60s</span>
+                      <span>{formatCount(row.failed)} failed</span>
+                    </div>
+                  </PhoneRow>
+                ))}
+              </PhoneRowList>
+            }
+          >
+            <DataTableHeader>
+              <DataTableRow>
+                <DataTableHead>{QUEUE_COLUMNS.queue.label}</DataTableHead>
+                <DataTableHead className={QUEUE_COLUMNS.ready.width} numeric>
+                  {QUEUE_COLUMNS.ready.label}
+                </DataTableHead>
+                <DataTableHead
+                  className={QUEUE_COLUMNS.delayed.width}
+                  showFrom={QUEUE_COLUMNS.delayed.showFrom}
+                  numeric
+                  info="Waiting until later, such as a retry after an error"
+                >
+                  {QUEUE_COLUMNS.delayed.label}
+                </DataTableHead>
+                <DataTableHead
+                  className={QUEUE_COLUMNS.running.width}
+                  showFrom={QUEUE_COLUMNS.running.showFrom}
+                  numeric
+                >
+                  {QUEUE_COLUMNS.running.label}
+                </DataTableHead>
+                <DataTableHead
+                  numeric
+                  className={QUEUE_COLUMNS.completed.width}
+                  info="Successful jobs in the last minute"
+                >
+                  {QUEUE_COLUMNS.completed.label}
+                </DataTableHead>
+                <DataTableHead
+                  className={QUEUE_COLUMNS.failed.width}
+                  numeric
+                  info="Kept for 14 days after they fail"
+                >
+                  {QUEUE_COLUMNS.failed.label}
+                </DataTableHead>
+                <DataTableHead
+                  className={QUEUE_COLUMNS.oldest.width}
+                  showFrom={QUEUE_COLUMNS.oldest.showFrom}
+                  numeric
+                >
+                  {QUEUE_COLUMNS.oldest.label}
+                </DataTableHead>
+                <DataTableHead
+                  className={QUEUE_COLUMNS.actions.width}
+                  align="end"
+                >
+                  <span className="sr-only">Actions</span>
+                </DataTableHead>
+              </DataTableRow>
+            </DataTableHeader>
+            <DataTableBody>
+              {data.map((row) => (
+                <DataTableRow
+                  key={row.queue}
+                  data-testid="admin-jobs-queue-row"
+                >
+                  <DataTableCell>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate font-medium">
+                        {getJobQueueLabel(row.queue)}
+                      </span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {row.players > 0
+                          ? formatCountOf(
+                              row.players,
+                              'player fetch',
+                              'player fetches'
+                            ) + ' in 60s'
+                          : null}
+                      </span>
+                    </span>
+                  </DataTableCell>
+                  <DataTableCell numeric>
+                    {formatCount(row.ready)}
+                  </DataTableCell>
+                  <DataTableCell
+                    numeric
+                    showFrom={QUEUE_COLUMNS.delayed.showFrom}
+                  >
+                    {formatCount(row.delayed)}
+                  </DataTableCell>
+                  <DataTableCell
+                    numeric
+                    showFrom={QUEUE_COLUMNS.running.showFrom}
+                  >
+                    {formatCount(row.running)}
+                  </DataTableCell>
+                  <DataTableCell numeric>
+                    {formatCount(row.completed)}
+                  </DataTableCell>
+                  <DataTableCell numeric>
+                    {formatCount(row.failed)}
+                  </DataTableCell>
+                  <DataTableCell
+                    numeric
+                    showFrom={QUEUE_COLUMNS.oldest.showFrom}
+                  >
+                    {row.ready > 0
+                      ? formatDuration(row.oldestReadySeconds)
+                      : null}
+                  </DataTableCell>
+                  <DataTableCell align="end" empty={false}>
+                    {menuFor(row)}
+                  </DataTableCell>
+                </DataTableRow>
+              ))}
+            </DataTableBody>
+          </DataTable>
+        )}
 
-      <ConfirmDialog
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        tone="default"
-        title="Retry failed jobs?"
-        description={
-          retrying ? (
-            <p>
-              Queues {formatCountOf(retrying.failed, 'failed job')} in{' '}
-              <span className="font-medium text-foreground">
-                {getJobQueueLabel(retrying.queue)}
-              </span>{' '}
-              to run again now. A job whose work another job is already doing is
-              skipped.
-            </p>
-          ) : null
-        }
-        confirmLabel="Retry jobs"
-        pendingLabel="Retrying…"
-        errorText="Failed to retry the jobs"
-        onConfirm={async () => {
-          if (!retrying) return;
-          const result = await orpc.admin.jobs.retry({
-            queue: retrying.queue,
-          });
-          toast.success(retryMessage(result));
-          void refreshJobs();
-        }}
-      />
-    </Panel>
+        <ConfirmDialog
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          tone="default"
+          title="Retry failed jobs?"
+          description={
+            retrying ? (
+              <p>
+                Queues {formatCountOf(retrying.failed, 'failed job')} in{' '}
+                <span className="font-medium text-foreground">
+                  {getJobQueueLabel(retrying.queue)}
+                </span>{' '}
+                to run again now. A job whose work another job is already doing
+                is skipped.
+              </p>
+            ) : null
+          }
+          confirmLabel="Retry jobs"
+          pendingLabel="Retrying…"
+          errorText="Failed to retry the jobs"
+          onConfirm={async () => {
+            if (!retrying) return;
+            const result = await orpc.admin.jobs.retry({
+              queue: retrying.queue,
+            });
+            toast.success(retryMessage(result));
+            void refreshJobs();
+          }}
+        />
+      </Panel>
+    </>
   );
 }
 

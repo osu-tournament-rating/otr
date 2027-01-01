@@ -1,10 +1,11 @@
-import { ChartColumn, Layers, ListChecks } from 'lucide-react';
+import { Activity, ChartColumn, Layers, ListChecks } from 'lucide-react';
 import Link from 'next/link';
 import type * as React from 'react';
 
 import { Button } from '@/components/kit/controls/Button';
 import {
-  ListToolbarSkeleton,
+  ChartPlotSkeleton,
+  StatTileGridSkeleton,
   PanelSkeleton,
   PhoneRowListSkeleton,
   SectionHeaderSkeleton,
@@ -31,7 +32,6 @@ export function AdminJobsFrame({
       <PageHeader
         icon={JOBS_ICON}
         title={<span data-testid="admin-jobs-heading">Jobs</span>}
-        description="Background work the data worker runs, by queue."
         actions={
           <Button asChild variant="outline" icon={ChartColumn}>
             <Link href="/admin/jobs/daily">Daily totals</Link>
@@ -81,11 +81,22 @@ export function JobsTableSkeleton() {
   );
 }
 
-export function JobsPanelSkeleton() {
+export function ActivitySkeleton() {
   return (
-    <PanelSkeleton>
-      <ListToolbarSkeleton sort filters count />
-      <JobsTableSkeleton />
+    <PanelSkeleton label="Loading queue activity">
+      <SectionHeaderSkeleton
+        icon={Activity}
+        title="Queue activity"
+        meta="w-14"
+      />
+      <div className="flex flex-col gap-4 p-4">
+        <StatTileGridSkeleton
+          columns={4}
+          labels={['Queued', 'Running', 'Delayed', 'Done in 60s']}
+          sub
+        />
+        <ChartPlotSkeleton className="h-52" />
+      </div>
     </PanelSkeleton>
   );
 }

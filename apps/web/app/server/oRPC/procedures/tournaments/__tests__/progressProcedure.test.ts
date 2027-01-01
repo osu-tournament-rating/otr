@@ -202,6 +202,24 @@ describe.skipIf(!testDatabaseUrl)('getTournamentProgressHandler', () => {
     expect(result.inFlight).toBe(true);
   });
 
+  it('identifies individual match retries without sending errors to viewers', async () => {
+    const id = await seedMatch(MATCH_OSU_IDS[0]!, DataFetchStatus.Error);
+    await seedMatch(MATCH_OSU_IDS[1]!, DataFetchStatus.Fetched);
+    const job = await seedJob({
+      queue: JobQueue.OsuFetch,
+      attempts: 1,
+      lastError: 'private detail',
+      dedupKey: `match:${MATCH_OSU_IDS[0]}:stable`,
+    });
+    const result = await progress();
+    expect(result.matchFetches).toEqual([{ id, state: 'retrying' }]);
+    expect(result.issues).toBeUndefined();
+    await db.execute(
+      sql`UPDATE jobs SET status = ${JobStatus.Failed} WHERE id = ${job}`
+    );
+    expect((await progress()).matchFetches).toEqual([]);
+  });
+
   it('has checks wait while anything is still being fetched', async () => {
     await seedMatch(MATCH_OSU_IDS[0]!, DataFetchStatus.NotFetched);
 

@@ -158,6 +158,30 @@ describe.skipIf(!testDatabaseUrl)('admin job procedures', () => {
     await pool.end();
   });
 
+  it('keeps recent player completions visible after the queue drains', async () => {
+    const player = await seedJob({ status: JobStatus.Succeeded });
+    const old = await seedJob({ status: JobStatus.Succeeded });
+    await seedJob({ status: JobStatus.Failed });
+    await seedJob({ status: JobStatus.Succeeded });
+    await db.execute(
+      sql`UPDATE jobs SET payload = '{"type":"player"}' WHERE id = ${player}`
+    );
+    await db.execute(
+      sql`UPDATE jobs SET finished = now() - interval '61 seconds' WHERE id = ${old}`
+    );
+    const summary = await getJobSummaryHandler({ context: context() });
+    expect(
+      summary.find((row) => row.queue === JobQueue.OsuFetch)
+    ).toMatchObject({
+      ready: 0,
+      running: 0,
+      delayed: 0,
+      failed: 1,
+      completed: 2,
+      players: 1,
+    });
+  });
+
   describe('cancel', () => {
     it('cancels waiting jobs and leaves claimed and finished ones', async () => {
       const queued = await seedJob();
