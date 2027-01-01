@@ -72,6 +72,12 @@ export const TournamentProgressSchema = z.object({
   /** Anything is still being fetched or processed. */
   inFlight: z.boolean(),
   matches: FetchProgressSchema,
+  matchFetches: z.array(
+    z.object({
+      id: z.number().int().positive(),
+      state: z.enum(['queued', 'running', 'retrying', 'stalled']),
+    })
+  ),
   beatmaps: FetchProgressSchema,
   checks: JobStageStateSchema,
   stats: JobStageStateSchema,

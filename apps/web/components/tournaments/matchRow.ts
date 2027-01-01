@@ -1,6 +1,7 @@
 import { VerificationStatus } from '@otr/core/osu';
 import type { MatchRejectionReason, MatchWarningFlags } from '@otr/core/osu';
 
+import type { TournamentProgress } from '@/lib/orpc/schema/tournamentProgress';
 import type { SortOption } from '@/components/kit/lists/SortControl';
 import { defineListParams, sortParam } from '@/lib/kit/lists/params';
 import type { SortState } from '@/lib/kit/lists/sort';
@@ -29,6 +30,9 @@ export type GameWithNotes = Pick<
 
 export type MatchRow = {
   rosterIssue?: boolean;
+  osuId?: number;
+  fetchState?: TournamentProgress['matchFetches'][number]['state'];
+  dataFetchStatus?: TournamentMatch['dataFetchStatus'];
   id: number;
   name: string;
   status: {

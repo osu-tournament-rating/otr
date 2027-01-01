@@ -61,9 +61,18 @@ export async function generateMetadata({
   return { title: tournament.name };
 }
 
-function toMatchRows(matches: TournamentMatch[]): MatchRow[] {
+function toMatchRows(
+  matches: TournamentMatch[],
+  progress: TournamentProgress | null
+): MatchRow[] {
+  const fetching = new Map(
+    progress?.matchFetches.map(({ id, state }) => [id, state])
+  );
   return matches.map((match) => ({
     id: match.id,
+    osuId: match.osuId,
+    fetchState: fetching.get(match.id),
+    dataFetchStatus: match.dataFetchStatus,
     name: match.name,
     status: {
       verificationStatus: match.verificationStatus,
@@ -166,6 +175,7 @@ export default async function Page({ params, searchParams }: PageProps) {
       <NotInRatings status={tournament.verificationStatus} variant="notice" />
 
       <TournamentProgressPanel
+        key={id}
         tournamentId={tournament.id}
         initialProgress={progress}
       />
@@ -176,7 +186,7 @@ export default async function Page({ params, searchParams }: PageProps) {
             lobbySize={tournament.lobbySize}
             tournamentId={tournament.id}
             tournamentName={tournament.name}
-            matches={toMatchRows(matches)}
+            matches={toMatchRows(matches, progress)}
             isLazer={tournament.isLazer}
           />
         </div>

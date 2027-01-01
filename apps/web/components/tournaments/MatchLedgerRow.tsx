@@ -1,7 +1,9 @@
 'use client';
 
 import { Team, VerificationStatus } from '@otr/core/osu';
-import { NotebookPen } from 'lucide-react';
+import { DataFetchStatus } from '@otr/core/db/data-fetch-status';
+import { JobStateBadge } from '@/components/kit/status/JobStateBadge';
+import { LoaderCircle, NotebookPen } from 'lucide-react';
 import Link from 'next/link';
 
 import { Badge } from '@/components/kit/status/Badge';
@@ -102,7 +104,9 @@ function MatchTitle({ match }: { match: MatchRow }) {
       prefetch={false}
       className="min-w-0 rounded-sm font-medium break-words text-foreground transition-colors outline-none hover:text-link focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:truncate"
     >
-      {getMatchDisplayName(match)}
+      {!match.name && match.osuId
+        ? 'Match ' + match.osuId
+        : getMatchDisplayName(match)}
     </Link>
   );
 }
@@ -189,6 +193,17 @@ export default function MatchLedgerRow({
   isSelected,
   onSelect,
 }: MatchLedgerRowProps) {
+  const { fetchState, dataFetchStatus } = match;
+  const loading = fetchState && fetchState !== 'stalled';
+  const outcome = fetchState ? (
+    <JobStateBadge state={fetchState} />
+  ) : dataFetchStatus === DataFetchStatus.Error ? (
+    <JobStateBadge state="failed" />
+  ) : dataFetchStatus === DataFetchStatus.NotFound ? (
+    <Badge tone="warning" size="sm">
+      Not found
+    </Badge>
+  ) : null;
   const games = [...match.games].sort((a, b) => {
     const startA = a.startTime ? new Date(a.startTime).getTime() : 0;
     const startB = b.startTime ? new Date(b.startTime).getTime() : 0;
@@ -211,7 +226,17 @@ export default function MatchLedgerRow({
             aria-label={`Select ${match.name || `match ${match.id}`}`}
           />
         )}
-        <Scoreline match={match} />
+        {loading ? (
+          <span className="flex w-14 justify-center">
+            <LoaderCircle
+              role="img"
+              aria-label="Fetching match"
+              className="size-4 text-muted-foreground motion-safe:animate-spin"
+            />
+          </span>
+        ) : (
+          <Scoreline match={match} />
+        )}
       </div>
 
       <div className="flex min-w-0 items-center gap-1.5">
@@ -238,16 +263,21 @@ export default function MatchLedgerRow({
       />
 
       <div className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 lg:col-span-1 lg:col-start-auto lg:self-stretch lg:border-l lg:pl-3">
-        <span className="text-xs text-muted-foreground lg:hidden">
-          {match.startDate ? (
-            <>
-              <Timestamp date={match.startDate} />
-              {' · '}
-            </>
-          ) : null}
-          {formatCountOf(match.games.length, 'game')}
-        </span>
-        <GamePips games={games} />
+        {outcome}
+        {(!outcome || games.length > 0) && (
+          <>
+            <span className="text-xs text-muted-foreground lg:hidden">
+              {match.startDate ? (
+                <>
+                  <Timestamp date={match.startDate} />
+                  {' · '}
+                </>
+              ) : null}
+              {formatCountOf(match.games.length, 'game')}
+            </span>
+            <GamePips games={games} />
+          </>
+        )}
       </div>
 
       <Timestamp

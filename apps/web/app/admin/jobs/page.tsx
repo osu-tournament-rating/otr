@@ -9,7 +9,7 @@ import { hasAdminScope } from '@/lib/auth/roles';
 import AdminJobsClient from './AdminJobsClient';
 import {
   AdminJobsFrame,
-  JobsPanelSkeleton,
+  ActivitySkeleton,
   QueuesPanelSkeleton,
 } from './AdminJobsFrame';
 
@@ -30,8 +30,8 @@ export default async function AdminJobsPage() {
       <Suspense
         fallback={
           <>
+            <ActivitySkeleton />
             <QueuesPanelSkeleton />
-            <JobsPanelSkeleton />
           </>
         }
       >

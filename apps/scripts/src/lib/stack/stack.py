@@ -318,7 +318,7 @@ def start_process(stack: Stack, process: str, managed: dict[str, str | None]) ->
     ports = stack.ports
     if process == "web":
         reset_web_cache(stack.worktree)
-        argv = ["bun", "run", "next", "dev", "--turbopack"]
+        argv = ["bun", "run", "dev"]
         argv += ["--port", str(ports.web), "--hostname", HOST]
         cwd = stack.worktree / "apps" / "web"
         health, timeout = f"http://{HOST}:{ports.web}/api/health", 300

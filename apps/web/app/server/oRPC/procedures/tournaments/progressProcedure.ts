@@ -294,11 +294,13 @@ export async function getTournamentProgressHandler({
   const [tournament, matches, beatmaps, stageJobs] = await Promise.all([
     db.execute<Row>(sql`SELECT id FROM tournaments WHERE id = ${tournamentId}`),
     db.execute<Row>(sql`
-      SELECT ${progressStatusSql(sql`m.data_fetch_status`, [
-        matchFetchKeySql(sql`m.osu_id`, sql`m.is_lazer`),
-      ])} AS status, count(*)::int AS count
-      FROM matches m WHERE m.tournament_id = ${tournamentId}
-      GROUP BY 1`),
+      SELECT m.id, m.data_fetch_status AS status,
+        j.status AS job_status, j.attempts, j.last_error IS NOT NULL AS has_error
+      FROM matches m
+      LEFT JOIN jobs j ON j.queue = ${JobQueue.OsuFetch} AND j.status IN ${ACTIVE}
+        AND j.dedup_key = ${matchFetchKeySql(sql`m.osu_id`, sql`m.is_lazer`)}
+      WHERE m.tournament_id = ${tournamentId}
+      ORDER BY m.id`),
     db.execute<Row>(sql`
       SELECT ${progressStatusSql(
         sql`b.data_fetch_status`,
@@ -321,7 +323,32 @@ export async function getTournamentProgressHandler({
     throw new ORPCError('NOT_FOUND', { message: 'Tournament not found' });
   }
 
-  const matchProgress = toFetchProgress(matches.rows);
+  const matchFetches: TournamentProgress['matchFetches'] = [];
+  const matchProgress = toFetchProgress(
+    matches.rows.map((row) => {
+      const active = row.job_status !== null;
+      if (
+        active ||
+        row.status === DataFetchStatus.NotFetched ||
+        row.status === DataFetchStatus.Fetching
+      ) {
+        matchFetches.push({
+          id: Number(row.id),
+          state: !active
+            ? 'stalled'
+            : row.job_status === JobStatus.Running
+              ? 'running'
+              : Number(row.attempts) > 0 && row.has_error
+                ? 'retrying'
+                : 'queued',
+        });
+      }
+      return {
+        status: active ? DataFetchStatus.Fetching : row.status,
+        count: 1,
+      };
+    })
+  );
   const beatmapProgress = toFetchProgress(beatmaps.rows);
   const jobFor = (queue: JobQueue) =>
     stageJobs.rows.find((row) => row.queue === queue);
@@ -336,6 +363,7 @@ export async function getTournamentProgressHandler({
   const progress: TournamentProgress = {
     inFlight: fetching || isActiveStage(checks) || isActiveStage(stats),
     matches: matchProgress,
+    matchFetches,
     beatmaps: beatmapProgress,
     checks,
     stats,
