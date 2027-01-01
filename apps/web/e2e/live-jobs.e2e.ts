@@ -19,24 +19,44 @@ test('only admins can subscribe to the queue feed', async ({
       () =>
         new Promise<string>((resolve) => {
           const socket = new WebSocket('/live/jobs');
-          socket.onopen = () => {
-            resolve('open');
+          socket.onmessage = (event) => {
+            resolve(
+              JSON.parse(event.data).some(
+                (row: { queue: string }) => row.queue === 'data.osu'
+              )
+                ? 'snapshot'
+                : 'missing queue'
+            );
             socket.close();
           };
           socket.onerror = () => resolve('refused');
         })
     );
     await page.close();
-    expect(result, role).toBe(role === 'admin' ? 'open' : 'refused');
+    expect(result, role).toBe(role === 'admin' ? 'snapshot' : 'refused');
   }
 });
 
-test('a submitted match stops spinning when its job is cancelled', async ({
+test('a submission fills the queue and cancelling its fetch stops the spinner', async ({
   page,
+  browser,
+  baseURL,
 }) => {
   // The e2e stack runs without a worker. Only this test changes the new job.
   const osuId = randomInt(1_500_000_000, 1_900_000_000);
   const client = createOrpcClientForRole('admin');
+  const dashboard = await browser.newPage({
+    baseURL,
+    storageState: STORAGE_STATE.admin,
+  });
+  await dashboard.goto('/admin/jobs');
+  await expect(dashboard.getByText('Live', { exact: true })).toBeVisible();
+  const queued = dashboard
+    .getByRole('row')
+    .filter({ hasText: 'osu! fetches' })
+    .getByRole('cell')
+    .nth(1);
+  const initial = Number((await queued.innerText()).replaceAll(',', ''));
   const { id } = await client.tournaments.submit({
     name: 'Live fetch ' + osuId,
     abbreviation: 'LF',
@@ -49,6 +69,7 @@ test('a submitted match stops spinning when its job is cancelled', async ({
     isLazer: false,
     rejectionReason: 0,
   });
+  await expect(queued).toHaveText((initial + 1).toLocaleString('en-US'));
   const { jobs } = await client.admin.jobs.list({ tournamentId: id });
   const job = jobs.find((row) => row.payload.osuMatchId === osuId);
   expect(job).toBeTruthy();
@@ -62,6 +83,8 @@ test('a submitted match stops spinning when its job is cancelled', async ({
     page.getByRole('progressbar', { name: 'Matches processed' })
   ).toHaveAttribute('aria-valuenow', '0');
   await client.admin.jobs.cancel({ ids: [job!.id] });
+  await expect(queued).toHaveText(initial.toLocaleString('en-US'));
+  await dashboard.close();
   await expect(row.getByText('Stalled')).toBeVisible();
   await expect(row.getByRole('img', { name: 'Fetching match' })).toHaveCount(0);
 });

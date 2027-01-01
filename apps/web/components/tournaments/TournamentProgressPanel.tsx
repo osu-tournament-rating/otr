@@ -33,7 +33,7 @@ import {
   jobStageBadge,
 } from '@/lib/tournaments/progress';
 
-/** Fallback while the WebSocket reconnects. */
+/** Refresh private issues and recover from a missing snapshot or connection. */
 const REFRESH_MS = 5_000;
 
 /**
@@ -87,10 +87,38 @@ export default function TournamentProgressPanel({
   }, [initialProgress, mutate]);
 
   useEffect(() => {
-    if (!data?.inFlight || status === 'Live') return;
-    const timer = window.setInterval(() => void mutate(), REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [data?.inFlight, status, mutate]);
+    // A beatmap can go into backoff without changing any public count.
+    // Keep the private request independent of the public socket updates.
+    if (
+      data?.inFlight === false ||
+      (data?.inFlight && status === 'Live' && !isAdmin)
+    )
+      return;
+    let disposed = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const fresh = await orpc.tournaments.progress({ id: tournamentId });
+        if (disposed) return;
+        void mutate(
+          (current) =>
+            status === 'Live' && current
+              ? {
+                  ...current,
+                  issues: fresh.issues,
+                  issueCount: fresh.issueCount,
+                }
+              : fresh,
+          { revalidate: false }
+        );
+      } catch {
+        // Keep the last snapshot until the next attempt.
+      }
+    }, REFRESH_MS);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [data?.inFlight, status, mutate, isAdmin, tournamentId]);
 
   // Once seen in flight, the panel stays until the page is left, so its
   // finished state shows instead of the panel vanishing.
@@ -107,7 +135,11 @@ export default function TournamentProgressPanel({
   useEffect(() => {
     const before = previous.current;
     previous.current = data;
-    if (!before || !data || data === initialProgress) return;
+    if (!data || data === initialProgress) return;
+    if (!before) {
+      router.refresh();
+      return;
+    }
     if (
       (before.inFlight && !data.inFlight) ||
       JSON.stringify(before.matchFetches) !==
